@@ -11,8 +11,6 @@ export class ClienteRepository implements Repository<Cliente> {
   async findPagina(filtros: FiltroPersona): Promise<Pagina<Cliente>> {
     const consulta = orm.em.createQueryBuilder(Cliente, 'e').select(['id', 'nombre', 'apellido', 'email', 'domicilio', 'estado', 'nivel_permisos']).where({});
     if (filtros.estado !== undefined) consulta.andWhere({ estado: filtros.estado });
-    // Comparación explícita sin distinguir mayúsculas ni tildes en MySQL.
-    // Cada palabra debe aparecer; los valores se envían como parámetros del ORM.
     for (const palabra of filtros.busqueda.split(' ').filter(Boolean)) {
       consulta.andWhere("CONVERT(CONCAT_WS(' ', e.nombre, e.apellido, e.email, e.domicilio) USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '!'", [patronBusqueda(palabra)]);
     }

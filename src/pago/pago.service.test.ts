@@ -7,7 +7,6 @@ import type { ContextoPago } from './pago.repository.js';
 
 let pedido: Pedido;
 let pago: Pago | null;
-// El mock devuelve respuestas de varios endpoints; el cuerpo se valida al inspeccionarlo.
 const consultarMP = jest.fn<(ruta: string, body?: unknown, metodo?: 'POST' | 'PUT') => Promise<unknown>>();
 const validarVendedorPrueba = jest.fn<typeof import('./mercadopago.client.js').validarVendedorPrueba>();
 const cancelar = jest.fn<import('../pedido/pedido.repository.js').PedidoRepository['cancelarConReposicion']>();

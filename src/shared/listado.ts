@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { HttpError } from './http-error.js';
 
-// HTTP entrega strings: no usar coerce.boolean(), porque "false" es truthy.
+
 export const booleanoQuery = z.enum(['true', 'false']).transform(valor => valor === 'true');
 const enteroQuery = (maximo: number) => z.string().regex(/^[1-9]\d*$/, 'Debe ser un entero positivo')
   .transform(Number).pipe(z.number().int().min(1).max(maximo));
@@ -40,7 +40,6 @@ export function respuestaPagina<T>(data: T[], total: number, pagina: number, lim
   return { data, paginacion: { pagina, limite, total, totalPaginas: Math.max(1, Math.ceil(total / limite)) } };
 }
 
-// ! es el escape explícito de LIKE. Los comodines escritos por el usuario son literales.
 export function patronBusqueda(palabra: string): string {
   return `%${palabra.replace(/[!%_]/g, caracter => `!${caracter}`)}%`;
 }

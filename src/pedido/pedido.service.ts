@@ -87,7 +87,7 @@ export async function finalizarCompra(datos: Record<string, unknown>, usuario: U
     try { checkout = await crearPreferencia(pedido.id, usuario); }
     catch (error) {
       console.error(`No se pudo abrir el checkout del pedido ${pedido.id}:`, error instanceof Error ? error.message : 'Error');
-      // 502 señala al cliente que conserve el mismo checkout_id al reintentar.
+
       const motivo = error instanceof HttpError ? error.message : 'El proveedor no respondió correctamente; revisá la terminal del backend.';
       throw new HttpError(502, `No se pudo abrir Mercado Pago. ${motivo} Reintentá esta misma compra; no se duplicará el pedido.`);
     }

@@ -1,6 +1,6 @@
 import { Type } from '@mikro-orm/core';
 
-// MySQL devuelve DECIMAL como string; la API conserva números para el frontend.
+
 export class DecimalNumberType extends Type<number | null, string | null> {
   constructor(
     private readonly precision: number,

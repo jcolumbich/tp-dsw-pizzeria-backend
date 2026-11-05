@@ -9,8 +9,7 @@ import { Cliente } from '../cliente/cliente.entity.js';
 import { Ingrediente } from './ingrediente.entity.js';
 import { orm, syncSchema } from '../shared/db/orm.js';
 
-// NODE_ENV=test obliga al ORM a usar DB_TEST_URL, nunca la base habitual.
-// Solo se eliminan las filas creadas por esta ejecución; no se vacían tablas.
+
 const sufijo = randomUUID();
 const clave = 'Clave-exclusiva-de-integracion-123';
 const nombreIngrediente = `Integracion-${sufijo}`;

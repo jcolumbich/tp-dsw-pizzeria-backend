@@ -402,7 +402,7 @@ export async function sincronizarPago(
         },
       );
 
-      // Confirmar una sola vez; nunca revivir pedidos cancelados ni tocar stock.
+     
       if (pedido.medio_pago === 'mercadopago' && pedido.estado === 'Esperando pago' && estadoPago(pago.movimientos) === 'aprobado') {
         pedido.estado = 'Pendiente';
       }
@@ -432,7 +432,7 @@ export async function revisarComprasPendientes(): Promise<void> {
   for (const id of await pedidosPorConciliar()) {
     try {
       const referencia = await conPedido(id, async (_pedido, contexto) => (await contexto.buscarPago())?.referencia);
-      // Si MP no responde, conservar la reserva y reintentar; no cancelar un pago desconocido.
+     
       if (referencia) await reconciliarReferencia(referencia);
       await pedidos.cancelarConReposicion(id, true);
     } catch (error) {

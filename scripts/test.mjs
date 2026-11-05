@@ -8,7 +8,6 @@ config({ path: '.env.test', override: true, quiet: true });
 process.env.NODE_ENV = 'test';
 process.env.DB_SYNC_SCHEMA = 'false';
 process.env.IMPORTAR_IMAGENES_LOCALES = 'false';
-// El token solo se utiliza en la base exclusiva de pruebas.
 process.env.JWT_SECRET = 'secreto-exclusivo-de-tests-locales-no-usar-en-produccion';
 
 if (modo !== 'unit') {

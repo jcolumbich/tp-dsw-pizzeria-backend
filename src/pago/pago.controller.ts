@@ -22,7 +22,7 @@ function idPositivo(valor: unknown): number {
   return id;
 }
 
-// El webhook usa la firma de Mercado Pago, no el JWT del cliente.
+
 export async function recibirWebhook(req: Request, res: Response) {
   const id = req.query['data.id'];
 
@@ -70,7 +70,6 @@ export async function obtenerEstado(req: Request, res: Response) {
 export async function verificarRetorno(req: Request, res: Response) {
   const pedidoId = idPositivo(req.params.id);
 
-  // Autorizar al usuario antes de consultar a Mercado Pago.
   await consultarEstado(pedidoId, req.usuario!);
 
   if (typeof req.body?.paymentId !== 'string') {

@@ -14,11 +14,9 @@ export class DetallePedido {
   @Property({ type: 'number' })
   cantidad!: number;
 
-  // Null identifica pedidos anteriores cuyo precio histórico desconocemos.
   @Property({ type: new DecimalNumberType(14, 2), nullable: true })
   precio_unitario?: number | null;
 
-  // Atributo derivado: no se persiste en la base de datos.
   get subtotal(): number | null {
     if (this.precio_unitario == null) return null;
 

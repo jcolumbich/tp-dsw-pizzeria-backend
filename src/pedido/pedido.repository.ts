@@ -41,7 +41,6 @@ export class PedidoRepository implements Repository<Pedido> {
       where.estado = filtros.activos ? { $ne: 'Cancelado' } : 'Cancelado';
     }
     if (filtros.repartidorId !== undefined) where.repartidor = filtros.repartidorId;
-    // Se aplica SIEMPRE el alcance del usuario, independientemente de los filtros.
     if (clienteId !== undefined) where.cliente = clienteId;
     const [data, total] = await orm.em.findAndCount(Pedido, where, {
       populate: ['detalles', 'detalles.pizza', 'cliente', 'repartidor', 'envio'],
@@ -83,7 +82,6 @@ export class PedidoRepository implements Repository<Pedido> {
       if (!cliente) throw new HttpError(404, `No existe un cliente con id ${clienteId}`);
       if (!cliente.estado) throw new HttpError(400, 'El cliente se encuentra dado de baja');
 
-      // El bloqueo del cliente serializa reintentos de la misma compra.
       if (checkoutId) {
         const anterior = await em.findOne(Pedido, { checkout_id: checkoutId }, {
           populate: ['detalles', 'detalles.pizza', 'cliente', 'repartidor', 'envio'], refresh: true

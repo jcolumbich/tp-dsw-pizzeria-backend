@@ -7,7 +7,6 @@ it('descubre las entidades compiladas y genera las columnas de checkout sin cicl
   const orm = await MikroORM.init({ entities: ['dist/**/*.entity.js'], dbName: 'checkout_metadata_test',
     driver: MySqlDriver, connect: false, pool: { min: 0 } });
   try {
-    // En MySqlDriver esto crea el cliente Knex, sin abrir conexiones ni ejecutar SQL.
     await orm.em.getConnection().connect();
     const sql = await orm.getSchemaGenerator().getCreateSchemaSQL();
     expect(sql).toContain('`medio_pago` varchar(255) null');

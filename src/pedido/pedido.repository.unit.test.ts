@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { LockMode } from '@mikro-orm/core';
 import { Pedido } from './pedido.entity.js';
 
-// Contrato reducido del gestor simulado: no pretende ser un EntityManager real.
+
 interface GestorPrueba {
   findOne(entidad: { name: string }, filtro: Record<string, unknown>, opciones?: unknown): Promise<object | null>;
   find(entidad: { name: string }, filtro: unknown, opciones?: unknown): Promise<object[]>;

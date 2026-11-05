@@ -28,7 +28,6 @@ export class Pedido extends BaseEntity {
   @Property({ type: 'string' })
   estado: string = 'Pendiente';
 
-  // Nulos en pedidos anteriores: no se inventa su forma de pago.
   @Property({ type: 'string', nullable: true })
   medio_pago?: 'efectivo' | 'mercadopago';
 

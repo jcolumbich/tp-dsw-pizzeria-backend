@@ -64,7 +64,6 @@ export function guardarMovimiento(
 ): Record<string, MovimientoMP> {
   const previo = anteriores?.[id];
 
-  // No reemplazar información nueva por una notificación anterior.
   if (
     previo &&
     Date.parse(previo.actualizado) >= Date.parse(nuevo.actualizado)

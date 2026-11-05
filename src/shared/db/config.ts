@@ -1,4 +1,4 @@
-// Esta función no abre conexiones: permite comprobar la configuración antes de usar MySQL.
+
 export function configuracionBase(env: NodeJS.ProcessEnv) {
   if (env.JEST_WORKER_ID !== undefined && env.NODE_ENV !== 'test') {
     throw new Error('Jest debe ejecutarse con NODE_ENV=test; usá los scripts test del proyecto');

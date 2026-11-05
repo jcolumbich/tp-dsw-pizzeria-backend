@@ -63,7 +63,6 @@ export async function verificarToken(
       return res.status(403).json({ message: 'Tu cuenta fue suspendida' });
     }
 
-    // Usamos los datos actuales de la base, no el nivel guardado en el JWT.
     req.usuario = {
       id: cliente.id,
       email: cliente.email,

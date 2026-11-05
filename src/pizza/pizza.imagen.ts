@@ -46,7 +46,7 @@ const upload = multer({
   },
 }).single('imagen');
 
-// Conserva las solicitudes JSON y acepta formularios con archivo.
+
 export function recibirImagenPizza(
   req: Request,
   res: Response,
@@ -117,7 +117,6 @@ export async function procesarImagenPizza(
   let imagen: Buffer;
 
   try {
-    // Valida y convierte el contenido real de la imagen.
     const original = sharp(archivo.buffer, {
       limitInputPixels: 20_000_000,
     });
@@ -179,7 +178,6 @@ export async function servirImagenPizza(
       `/uploads/pizzas/${nombre}`
     );
 
-    // Permite servir fotos antiguas que todavía existen en el disco.
     if (!contenido) return next();
 
     res.set({
@@ -194,7 +192,7 @@ export async function servirImagenPizza(
   }
 }
 
-// Copia las fotos existentes a MySQL si sus archivos siguen disponibles.
+
 export async function importarImagenesLocales(): Promise<void> {
   const em = orm.em.fork();
 

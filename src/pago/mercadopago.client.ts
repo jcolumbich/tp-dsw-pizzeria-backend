@@ -69,7 +69,6 @@ export async function validarVendedorPrueba(
     );
   }
 
-  // Verificar el dueño del token antes del checkout y al conciliar pagos live_mode.
   const respuestaUsuario = await fetch(
     'https://api.mercadolibre.com/users/me',
     {

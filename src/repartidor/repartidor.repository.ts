@@ -9,8 +9,6 @@ export class RepartidorRepository implements Repository<Repartidor> {
   async findPagina(filtros: FiltroPersona): Promise<Pagina<Repartidor>> {
     const consulta = orm.em.createQueryBuilder(Repartidor, 'e').select(['id', 'nombre', 'apellido', 'email', 'matricula', 'estado', 'nivel_permisos', 'monto_propina_total']).where({});
     if (filtros.estado !== undefined) consulta.andWhere({ estado: filtros.estado });
-    // Comparación explícita sin distinguir mayúsculas ni tildes en MySQL.
-    // Cada palabra debe aparecer; los valores se envían como parámetros del ORM.
     for (const palabra of filtros.busqueda.split(' ').filter(Boolean)) {
       consulta.andWhere("CONVERT(CONCAT_WS(' ', e.nombre, e.apellido, e.email, e.matricula) USING utf8mb4) COLLATE utf8mb4_unicode_ci LIKE ? ESCAPE '!'", [patronBusqueda(palabra)]);
     }
