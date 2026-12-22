@@ -92,9 +92,10 @@ Authorization: Bearer {{tokenCliente}}
 
 ### --- CREACIÓN (solo clientes, nivel_permisos 0) ---
 
-### Crear un pedido: 1 Muzzarella (pizzaId 1), retiro en el local. Ajustá pizzaId a una pizza
+### Usá el precio vigente y el domicilio de tu perfil en el ejemplo.
+### Crear un pedido: 1 Muzzarella (pizzaId 1), con envío. Ajustá pizzaId a una pizza
 ### real de tu base que tenga ingredientes cargados (ver ingrediente-pizza.http), si no vas a
-### obtener 400 "La pizza ... no tiene ingredientes cargados". El total y el descuento de stock
+### obtener 409 "La pizza ... no tiene ingredientes cargados". El total y el descuento de stock
 ### de los ingredientes los calcula el backend, nunca se mandan desde el cliente.
 # @name crearPedido
 POST {{baseUrl}}/api/pedidos HTTP/1.1
@@ -103,8 +104,9 @@ Authorization: Bearer {{tokenCliente}}
 
 {
   "retiro": false,
+  "domicilioVisto": "Calle 123",
   "items": [
-    { "pizzaId": 1, "cantidad": 1 }
+    { "pizzaId": 1, "precioVisto": 1000, "cantidad": 1 }
   ]
 }
 
@@ -120,7 +122,7 @@ Authorization: Bearer {{tokenAdmin}}
 {
   "retiro": true,
   "items": [
-    { "pizzaId": 1, "cantidad": 1 }
+    { "pizzaId": 1, "precioVisto": 1000, "cantidad": 1 }
   ]
 }
 
@@ -157,7 +159,7 @@ Authorization: Bearer {{tokenCliente}}
 {
   "retiro": true,
   "items": [
-    { "pizzaId": 1, "cantidad": 0 }
+    { "pizzaId": 1, "precioVisto": 1000, "cantidad": 0 }
   ]
 }
 
@@ -171,7 +173,7 @@ Authorization: Bearer {{tokenCliente}}
 {
   "retiro": true,
   "items": [
-    { "pizzaId": 1, "cantidad": 101 }
+    { "pizzaId": 1, "precioVisto": 1000, "cantidad": 101 }
   ]
 }
 
@@ -185,8 +187,8 @@ Authorization: Bearer {{tokenCliente}}
 {
   "retiro": true,
   "items": [
-    { "pizzaId": 1, "cantidad": 1 },
-    { "pizzaId": 1, "cantidad": 2 }
+    { "pizzaId": 1, "precioVisto": 1000, "cantidad": 1 },
+    { "pizzaId": 1, "precioVisto": 1000, "cantidad": 2 }
   ]
 }
 
@@ -200,7 +202,7 @@ Authorization: Bearer {{tokenCliente}}
 {
   "retiro": "si",
   "items": [
-    { "pizzaId": 1, "cantidad": 1 }
+    { "pizzaId": 1, "precioVisto": 1000, "cantidad": 1 }
   ]
 }
 
@@ -214,7 +216,7 @@ Authorization: Bearer {{tokenCliente}}
 {
   "retiro": true,
   "items": [
-    { "pizzaId": 1, "cantidad": 1, "notas": "sin cebolla" }
+    { "pizzaId": 1, "precioVisto": 1000, "cantidad": 1, "notas": "sin cebolla" }
   ]
 }
 

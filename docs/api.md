@@ -62,11 +62,12 @@ Ejemplo de compra:
 ```json
 {
   "retiro": false,
+  "domicilioVisto": "Calle 123",
   "medio_pago": "efectivo",
   "checkout_id": "7e1b05c3-3171-4cce-b47c-7a30f77bb64b",
   "costo_envio": 1500,
   "monto_propina": 100,
-  "items": [{ "pizzaId": 1, "cantidad": 2 }]
+  "items": [{ "pizzaId": 1, "precioVisto": 1000, "cantidad": 2 }]
 }
 ```
 
@@ -101,3 +102,15 @@ Altas: normalmente 201 con `{ message, data }`. Consultas y cambios: 200 con `{ 
 - 502/503: proveedor o configuración de pagos no disponible.
 
 Los archivos `src/**/*.http` aportan ejemplos por entidad; reemplazar sus tokens, IDs y URLs antes de usarlos. Esta referencia describe las rutas implementadas, no habilita operaciones adicionales sobre pagos o detalles históricos.
+
+### Control de cambios al confirmar
+
+- Enviar `precioVisto` en cada ítem y `domicilioVisto` en pedidos a domicilio. Si el servidor responde 409 con `cambios`, actualizar el carrito y solicitar otra confirmación. El precio final siempre se calcula en el servidor.
+- Al modificar stock enviar `stockAnterior` con el valor que tenía al abrir el formulario. Si cambió, el servidor responde 409. Para editar sólo el nombre, omitir ambos valores de stock.
+- En camino, `PUT /api/envios/:id` con `{"repartidorId": 2}` cambia el repartidor en una transacción. `DELETE /api/envios/:id` desasigna el envío y devuelve el pedido a preparación.
+- Tras compilar, ejecutar `node scripts/actualizar-historial.mjs` para una base local existente. En bases remotas, comprobar si ya existen las columnas y ejecutar solamente las sentencias faltantes antes de desplegar.
+
+```sql
+ALTER TABLE pedido ADD COLUMN domicilio_entrega VARCHAR(255) NULL;
+ALTER TABLE detalle_pedido ADD COLUMN nombre_pizza VARCHAR(255) NULL;
+```

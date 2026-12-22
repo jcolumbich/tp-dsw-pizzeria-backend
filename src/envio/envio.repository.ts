@@ -1,6 +1,7 @@
 import { EntityManager, LockMode } from '@mikro-orm/core';
 import { orm } from '../shared/db/orm.js';
 import { Envio } from './envio.entity.js';
+import { Repartidor } from '../repartidor/repartidor.entity.js';
 import { Pedido } from '../pedido/pedido.entity.js';
 
 const BLOQUEO = { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true } as const;
@@ -19,6 +20,10 @@ export class TransaccionEnvio {
 
   bloquearPedido(id: number): Promise<Pedido | null> {
     return this.em.findOne(Pedido, { id }, BLOQUEO);
+  }
+
+  bloquearRepartidor(id: number) {
+    return this.em.findOne(Repartidor, { id }, BLOQUEO);
   }
 
   eliminar(envio: Envio): void {

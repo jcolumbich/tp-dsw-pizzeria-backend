@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from '@jest/globals';
 import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
@@ -30,8 +30,8 @@ function llamar(token: string, metodo: Metodo, ruta: string, cuerpo?: object) {
   return cuerpo ? pedido.send(cuerpo) : pedido;
 }
 const comprar = (retiro: boolean, cantidad = 1, token = cliente) => llamar(token, 'post', '/pedidos', {
-  retiro, medio_pago: 'efectivo', items: [{ pizzaId: pizza.id, cantidad }],
-  ...(retiro ? {} : { monto_propina: 200 }),
+  retiro, medio_pago: 'efectivo', items: [{ pizzaId: pizza.id, precioVisto: pizza.precio, cantidad }],
+  ...(retiro ? {} : { monto_propina: 200, domicilioVisto: 'Domicilio original' }),
 });
 const stockActual = async () => (await orm.em.fork().findOneOrFail(Ingrediente, ingrediente.id)).stock;
 
@@ -78,7 +78,7 @@ afterAll(async () => {
     if (pizza?.id) await em.nativeDelete(IngredientePizza, { pizza: pizza.id });
     await em.nativeDelete(Pizza, { nombre: { $like: `%${sufijo}` } });
     await em.nativeDelete(Ingrediente, { nombre: { $like: `%${sufijo}` } });
-    await em.nativeDelete(Repartidor, { matricula: sufijo });
+    await em.nativeDelete(Repartidor, { matricula: { $in: [sufijo, `alt-${sufijo}`] } });
     await em.nativeDelete(Cliente, { id: { $in: clientes } });
   } finally {
     await orm.close(true);
@@ -135,7 +135,7 @@ describe('reglas de cuentas y nombres con MySQL real', () => {
     expect(cambio.status).toBe(200);
     expect(cambio.body.data.contrasenia).toBeUndefined();
 
-    const id = (await comprar(false)).body.data.id;
+    const id = (await llamar(cliente, 'post', '/pedidos', { retiro: false, domicilioVisto: 'Domicilio nuevo', items: [{ pizzaId: pizza.id, cantidad: 1, precioVisto: 1000 }] })).body.data.id;
     expect((await llamar(cliente, 'put', '/auth/perfil', { domicilio: 'Otro' })).status).toBe(409);
     expect((await llamar(cliente, 'post', `/pedidos/${id}/cancelar`)).status).toBe(200);
     expect((await llamar(cliente, 'put', '/auth/perfil', { domicilio: 'Otro' })).status).toBe(200);
@@ -155,7 +155,7 @@ describe('reglas de cuentas y nombres con MySQL real', () => {
     expect((await llamar(admin, 'post', '/pizzas', nuevaPizza)).status).toBe(409);
     expect((await llamar(admin, 'post', '/ingredientes', { nombre: ingrediente.nombre, stock: 1 })).status).toBe(409);
     expect((await llamar(admin, 'put', `/pizzas/${pizza.id}`, { nombre: pizza.nombre, precio: 1100 })).status).toBe(200);
-    expect((await llamar(admin, 'put', `/ingredientes/${ingrediente.id}`, { nombre: ingrediente.nombre, stock: 9 })).status).toBe(200);
+    expect((await llamar(admin, 'put', `/ingredientes/${ingrediente.id}`, { nombre: ingrediente.nombre, stock: 9, stockAnterior: await stockActual() })).status).toBe(200);
   });
 
   it('el registro exige la misma contraseña mínima que el resto del sistema', async () => {
@@ -163,5 +163,50 @@ describe('reglas de cuentas y nombres con MySQL real', () => {
       nombre: 'Corta', apellido: 'Clave', email: `corta-${sufijo}@example.com`, contrasenia: '1234567', domicilio: 'Calle 1',
     });
     expect(respuesta.status).toBe(400);
+  });
+});
+
+describe('protección de la compra', () => {
+  beforeEach(async () => {
+    await orm.em.fork().nativeUpdate(Pizza, { id: pizza.id }, { precio: pizza.precio });
+  });
+  it('un precio viejo o domicilio diferente no crea pedidos ni descuenta stock', async () => {
+    const antes = await stockActual();
+    const items = [{ pizzaId: pizza.id, cantidad: 1, precioVisto: 999 }];
+    const precio = await llamar(cliente, 'post', '/pedidos', { retiro: true, items });
+    expect(precio.status).toBe(409);
+    expect(precio.body.cambios.items[0].precio).toBe(1000);
+    items[0].precioVisto = 1000;
+    const domicilio = await llamar(cliente, 'post', '/pedidos', { retiro: false, domicilioVisto: 'Viejo', items });
+    expect(domicilio.status).toBe(409);
+    expect(await stockActual()).toBe(antes);
+  });
+
+  it('desasigna, reasigna y conserva el historial después de cancelar', async () => {
+    const em = orm.em.fork();
+    const otro = em.create(Repartidor, {
+      nombre: 'Otro', apellido: 'Reparto', email: `otro-${sufijo}@example.com`, contrasenia: repartidor.contrasenia,
+      nivel_permisos: 0, estado: true, matricula: `alt-${sufijo}`, monto_propina_total: 0,
+    });
+    await em.persistAndFlush(otro);
+    const alta = await comprar(false, 1, otroCliente);
+    expect(alta.status).toBe(201);
+    const ruta = `/pedidos/${alta.body.data.id}`;
+    await llamar(admin, 'put', ruta, { estado: 'En preparación' });
+    const asignar = () => llamar(admin, 'post', ruta + '/asignar-envio', { repartidorId: repartidor.id, costo: 1500 });
+    const primero = await asignar();
+    expect((await llamar(admin, 'delete', '/envios/' + primero.body.data.envio.id)).status).toBe(200);
+    expect((await llamar(admin, 'get', ruta)).body.data.estado).toBe('En preparación');
+    const segundo = await asignar();
+    const envio = '/envios/' + segundo.body.data.envio.id;
+    expect((await llamar(admin, 'put', envio, { repartidorId: otro.id })).status).toBe(200);
+    expect((await llamar(admin, 'put', '/clientes/' + usuarios[2].id, { domicilio: 'Otra calle' })).status).toBe(200);
+    await em.nativeUpdate(Pizza, { id: pizza.id }, { nombre: 'Otra-' + sufijo });
+    expect((await llamar(admin, 'delete', ruta)).status).toBe(200);
+    const detalle = (await llamar(admin, 'get', ruta)).body.data;
+    expect(detalle).toMatchObject({ estado: 'Cancelado', domicilio_entrega: 'Domicilio original',
+      repartidor: { id: otro.id }, envio: { costo: 1500 }, monto_propina: 200 });
+    expect(detalle.detalles[0].nombre_pizza).toBe(pizza.nombre);
+    expect((await llamar(admin, 'delete', envio)).status).toBe(409);
   });
 });

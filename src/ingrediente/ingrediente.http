@@ -75,6 +75,7 @@ Authorization: Bearer {{tokenAdmin}}
 
 {
   "nombre": "Muzzarella Especial",
+  "stockAnterior": 45,
   "stock": 50
 }
 

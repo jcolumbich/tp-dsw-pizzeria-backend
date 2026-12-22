@@ -42,9 +42,18 @@ export async function actualizarIngrediente(
     await comprobarNombreDisponible(datos.nombre, id);
   }
 
-  const ingrediente = await repository.update(id, datos);
-  if (!ingrediente) throw new HttpError(404, 'Ingrediente no encontrado');
-  return ingrediente;
+  return repository.transaccion(async tx => {
+    const ingrediente = await tx.bloquearIngrediente(id);
+    if (!ingrediente) throw new HttpError(404, 'Ingrediente no encontrado');
+    if (datos.stock !== undefined) {
+      if (datos.stockAnterior !== ingrediente.stock) {
+        throw new HttpError(409, 'Cambió el stock mientras editabas. Recargá y revisá el valor antes de guardar.');
+      }
+      ingrediente.stock = datos.stock;
+    }
+    if (datos.nombre !== undefined) ingrediente.nombre = datos.nombre;
+    return ingrediente;
+  });
 }
 
 export async function eliminarIngrediente(id: number): Promise<void> {

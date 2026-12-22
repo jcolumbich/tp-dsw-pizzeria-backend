@@ -52,7 +52,7 @@ describe('pedidos y borrados con historial', () => {
     const detalles: InstanceType<typeof DetallePedido>[] = [];
     let pedido: Pedido | null = null;
     em.findOne.mockImplementation(async (entidad) => entidad.name === 'Cliente'
-      ? { id: 1, estado: true } : pedido);
+      ? { id: 1, estado: true, domicilio: 'Casa' } : pedido);
     em.find.mockImplementation(async (entidad) => {
       if (entidad.name === 'Pizza') return [pizza];
       if (entidad.name === 'IngredientePizza') return [{ pizza, ingrediente, cantidad: 0.1 }];
@@ -69,7 +69,7 @@ describe('pedidos y borrados con historial', () => {
       return detalle;
     });
     const resultado = await crearPedido({
-      retiro: false, medio_pago: 'efectivo', monto_propina: 0.5, items: [{ pizzaId: 1, cantidad: 3 }]
+      retiro: false, domicilioVisto: 'Casa', medio_pago: 'efectivo', monto_propina: 0.5, items: [{ pizzaId: 1, precioVisto: pizza.precio, cantidad: 3 }]
     }, 1);
     expect(ingrediente.stock).toBe(9.7);
     expect(resultado.total).toBe(0.3);
@@ -185,7 +185,7 @@ describe('reserva y confirmación según medio de pago', () => {
     const detalles: InstanceType<typeof DetallePedido>[] = [];
     let pedido: Pedido | null = null;
     em.findOne.mockImplementation(async (entidad, filtro) => {
-      if (entidad.name === 'Cliente') return { id: 1, estado: true };
+      if (entidad.name === 'Cliente') return { id: 1, estado: true, domicilio: 'Casa' };
       if (entidad.name === 'Pago') return null;
       if (filtro.checkout_id) return pedido ?? null;
       return pedido;
@@ -203,8 +203,8 @@ describe('reserva y confirmación según medio de pago', () => {
       return detalle;
     });
     const compra = {
-      retiro: false, medio_pago: medio, monto_propina: 10, checkout_id: 'uuid', costo_envio: 1500,
-      items: [{ pizzaId: 1, cantidad: 2 }]
+      retiro: false, domicilioVisto: 'Casa', medio_pago: medio, monto_propina: 10, checkout_id: 'uuid', costo_envio: 1500,
+      items: [{ pizzaId: 1, precioVisto: pizza.precio, cantidad: 2 }]
     };
     const primero = await crearPedido(compra, 1);
     const segundo = await crearPedido(compra, 1);

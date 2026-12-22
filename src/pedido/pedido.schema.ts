@@ -18,6 +18,7 @@ const idSchema = z
 
 const itemPedidoSchema = z.strictObject({
   pizzaId: idSchema,
+  precioVisto: importeSchema,
 
   cantidad: z
     .number()
@@ -41,6 +42,7 @@ const itemsPedidoSchema = z
 
 const pedidoInputSchema = z.strictObject({
   retiro: z.boolean(),
+  domicilioVisto: z.string().trim().min(1).max(255).optional(),
   medio_pago: z.enum(['efectivo', 'mercadopago']).default('efectivo'),
   checkout_id: z.uuid().optional(),
   costo_envio: importeSchema.optional(),
