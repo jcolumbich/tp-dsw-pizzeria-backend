@@ -54,23 +54,5 @@ export const actualizarClienteSchema = crearClienteSchema
     { message: 'Debe enviar al menos un campo para actualizar' }
   );
 
-export const crearClienteDesdeRegistroSchema = crearClienteSchema.extend({
-  contrasenia: z
-    .string()
-    .min(6, 'La contraseña debe tener al menos 6 caracteres')
-    .refine(
-      (valor) => new TextEncoder().encode(valor).length <= 72,
-      {
-        message:
-          'La contraseña admite hasta 72 bytes UTF-8; algunos caracteres ocupan más de un byte',
-      }
-    )
-    .refine(
-      (valor) => valor.trim().length > 0,
-      { message: 'La contraseña no puede contener solamente espacios' }
-    ),
-
-  nivel_permisos: z.literal(0),
-
-  estado: z.literal(true),
-});
+export type CrearClienteInput = z.infer<typeof crearClienteSchema>;
+export type ActualizarClienteInput = z.infer<typeof actualizarClienteSchema>;

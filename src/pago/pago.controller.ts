@@ -4,6 +4,7 @@ import { firmaValida } from './pago.logic.js';
 import { variable } from './mercadopago.client.js';
 import {
   consultarEstado,
+  retomarPago,
   sincronizarPago,
 } from './pago.service.js';
 
@@ -60,6 +61,15 @@ export async function recibirWebhook(req: Request, res: Response) {
 
 export async function obtenerEstado(req: Request, res: Response) {
   const data = await consultarEstado(
+    idPositivo(req.params.id),
+    req.usuario!,
+  );
+
+  return res.json({ data });
+}
+
+export async function abrirPago(req: Request, res: Response) {
+  const data = await retomarPago(
     idPositivo(req.params.id),
     req.usuario!,
   );

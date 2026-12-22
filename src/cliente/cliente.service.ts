@@ -4,7 +4,7 @@ import { Cliente } from './cliente.entity.js';
 import { ClienteRepository } from './cliente.repository.js';
 import { RepartidorRepository } from '../repartidor/repartidor.repository.js';
 import { HttpError } from '../shared/http-error.js';
-import { crearClienteSchema, crearClienteDesdeRegistroSchema, actualizarClienteSchema } from './cliente.schema.js';
+import type { ActualizarClienteInput, CrearClienteInput } from './cliente.schema.js';
 
 const repository = new ClienteRepository();
 const repartidorRepository = new RepartidorRepository();
@@ -20,14 +20,7 @@ export async function buscarCliente(id: number): Promise<Cliente> {
   return cliente;
 }
 
-export async function crearCliente(entrada: unknown, desdeRegistro = false): Promise<Cliente> {
-  const schema = desdeRegistro ? crearClienteDesdeRegistroSchema : crearClienteSchema;
-  const resultado = schema.safeParse(entrada);
-  if (!resultado.success) {
-    throw new HttpError(400, resultado.error.issues[0]?.message ?? 'Datos inválidos');
-  }
-  const datos = resultado.data;
-
+export async function crearCliente(datos: CrearClienteInput): Promise<Cliente> {
   const clienteExistente = await repository.findByEmail(datos.email);
   const repartidorExistente = await repartidorRepository.findByEmail(datos.email);
   if (clienteExistente || repartidorExistente) {
@@ -46,16 +39,18 @@ export async function crearCliente(entrada: unknown, desdeRegistro = false): Pro
   return repository.add(cliente);
 }
 
-export async function actualizarCliente(id: number, entrada: unknown): Promise<Cliente> {
-  const resultado = actualizarClienteSchema.safeParse(entrada);
-  if (!resultado.success) {
-    throw new HttpError(400, resultado.error.issues[0]?.message ?? 'Datos inválidos');
+export async function actualizarCliente(
+  id: number,
+  datos: ActualizarClienteInput,
+  administradorId: number
+): Promise<Cliente> {
+  if (id === administradorId && datos.estado === false) {
+    throw new HttpError(409, 'No podés suspender tu propia cuenta');
   }
 
   const actual = await repository.findOne(id);
   if (!actual) throw new HttpError(404, 'Cliente no encontrado');
 
-  const datos = resultado.data;
   const cambios: Partial<Cliente> = {};
 
   if (datos.nombre !== undefined) cambios.nombre = datos.nombre;
@@ -81,7 +76,38 @@ export async function actualizarCliente(id: number, entrada: unknown): Promise<C
   return cliente;
 }
 
-export async function eliminarCliente(id: number): Promise<void> {
-  const eliminado = await repository.delete(id);
-  if (!eliminado) throw new HttpError(404, 'Cliente no encontrado');
+export async function actualizarDomicilio(id: number, domicilio: string): Promise<Cliente> {
+  return repository.transaccion(async (tx) => {
+    const cliente = await tx.bloquearCliente(id);
+    if (!cliente) throw new HttpError(404, 'Cliente no encontrado');
+    if (domicilio === cliente.domicilio) return cliente;
+
+    // La entrega usa el domicilio del cliente: no puede cambiar con un envío en curso.
+    if (await tx.contarEntregasEnCurso(id) > 0) {
+      throw new HttpError(409, 'Tenés un pedido con envío en curso. Podés cambiar el domicilio cuando termine');
+    }
+
+    cliente.domicilio = domicilio;
+    await tx.guardar();
+    return cliente;
+  });
+}
+
+export async function eliminarCliente(id: number, administradorId: number): Promise<void> {
+  if (id === administradorId) {
+    throw new HttpError(409, 'No podés eliminar tu propia cuenta');
+  }
+
+  await repository.transaccion(async (tx) => {
+    const cliente = await tx.bloquearCliente(id);
+    if (!cliente) throw new HttpError(404, 'Cliente no encontrado');
+    if (await tx.contarPedidos(id) > 0) {
+      throw new HttpError(
+        409,
+        'El cliente tiene pedidos registrados. Podés marcarlo como inactivo para conservar el historial.'
+      );
+    }
+    tx.eliminar(cliente);
+    await tx.guardar();
+  });
 }

@@ -46,7 +46,7 @@ Content-Type: application/json
 ###
 
 ### Registro público de un cliente nuevo (público, no requiere token).
-### Obligatorios: nombre, apellido, email, contrasenia (mínimo 6 caracteres), domicilio.
+### Obligatorios: nombre, apellido, email, contrasenia (mínimo 8 caracteres), domicilio.
 ### Siempre se crea con nivel_permisos 0 y estado true, sin importar qué mandes en el body:
 ### no hay forma de registrarse como admin por este endpoint.
 ### Devuelve token: el cliente queda logueado automáticamente, igual que en /login.
@@ -80,7 +80,7 @@ Content-Type: application/json
 
 ###
 
-### Registro: contraseña demasiado corta (debería devolver 400, mínimo 6 caracteres)
+### Registro: contraseña demasiado corta (debería devolver 400, mínimo 8 caracteres)
 POST {{baseUrl}}/api/auth/register HTTP/1.1
 Content-Type: application/json
 

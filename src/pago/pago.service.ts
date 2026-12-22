@@ -1,4 +1,4 @@
-import { PedidoRepository } from '../pedido/pedido.repository.js';
+import { cancelarReservaVencida } from '../pedido/pedido.cancelacion.service.js';
 import { randomUUID } from 'node:crypto';
 import type { UsuarioToken } from '../auth/auth.middleware.js';
 import type { Pedido } from '../pedido/pedido.entity.js';
@@ -9,6 +9,7 @@ import {
   estadoPago,
   guardarMovimiento,
 } from './pago.logic.js';
+import type { ContextoPago } from './pago.repository.js';
 import {
   conPedido,
   buscarPorReferencia,
@@ -37,6 +38,19 @@ interface RespuestaPagoMP {
   transaction_amount_refunded?: number;
   status: string;
   date_last_updated: string;
+}
+
+async function operarPedido<T>(
+  id: number,
+  accion: (pedido: Pedido, contexto: ContextoPago) => Promise<T>,
+): Promise<T> {
+  const resultado = await conPedido(id, accion);
+
+  if (resultado === null) {
+    throw new HttpError(404, 'Pedido no encontrado');
+  }
+
+  return resultado;
 }
 
 function autorizar(
@@ -108,11 +122,25 @@ function estadoActual(
   return estado;
 }
 
+/** La compra se puede pagar mientras espera el pago y no venció la reserva. */
+function reservaVigente(pedido: Pedido): boolean {
+  return (
+    pedido.medio_pago === 'mercadopago' &&
+    pedido.estado === 'Esperando pago' &&
+    !!pedido.vence_pago &&
+    pedido.vence_pago.getTime() > Date.now()
+  );
+}
+
+function admiteNuevoPago(estado: string): boolean {
+  return ['sin_pagar', 'rechazado'].includes(estado);
+}
+
 export async function consultarEstado(
   id: number,
   usuario: UsuarioToken,
 ) {
-  return conPedido(id, async (pedido, contexto) => {
+  return operarPedido(id, async (pedido, contexto) => {
     autorizar(pedido, usuario);
 
     const pago = await contexto.buscarPago();
@@ -122,7 +150,7 @@ export async function consultarEstado(
     return {
       estado: pedido.medio_pago === 'efectivo' ? 'efectivo' : !pago && !pedido.medio_pago ? 'anterior' : estado,
       importe: pago?.importe ?? null,
-      puedePagar: false,
+      puedePagar: usuario.nivel_permisos === 0 && reservaVigente(pedido) && admiteNuevoPago(estado),
       estadoPedido: pedido.estado,
       medioPago: pedido.medio_pago ?? null,
       retiro: pedido.retiro,
@@ -134,10 +162,10 @@ export async function crearPreferencia(
   id: number,
   usuario: UsuarioToken,
 ) {
-  return conPedido(id, async (pedido, contexto) => {
+  return operarPedido(id, async (pedido, contexto) => {
     autorizar(pedido, usuario, true);
 
-    if (pedido.medio_pago !== 'mercadopago' || pedido.estado !== 'Esperando pago' || !pedido.vence_pago || pedido.vence_pago.getTime() <= Date.now()) {
+    if (!reservaVigente(pedido)) {
       throw new HttpError(
         409,
         'Solo se puede abrir el checkout durante la compra y antes de su vencimiento',
@@ -149,7 +177,7 @@ export async function crearPreferencia(
 
     const estado = estadoActual(pago, pedido);
 
-    if (!['sin_pagar', 'rechazado'].includes(estado)) {
+    if (!admiteNuevoPago(estado)) {
       throw new HttpError(
         409,
         'Este pago ya está aprobado, pendiente o en revisión',
@@ -263,7 +291,7 @@ export async function crearPreferencia(
         },
         expires: true,
         expiration_date_from: new Date().toISOString(),
-        expiration_date_to: pedido.vence_pago.toISOString(),
+        expiration_date_to: pedido.vence_pago!.toISOString(),
         payment_methods: { excluded_payment_types: [{ id: 'ticket' }, { id: 'atm' }] },
         auto_return: 'approved',
         notification_url: `${back}/api/pagos/webhook`,
@@ -365,7 +393,7 @@ export async function sincronizarPago(
     );
   }
 
-  await conPedido(
+  await operarPedido(
     encontrado.pedido.id,
     async (pedido, contexto) => {
       if (usuario) {
@@ -427,14 +455,23 @@ async function reconciliarReferencia(referencia: string): Promise<void> {
   } while (offset < total);
 }
 
+/** Vuelve a abrir el checkout de una compra sin pagar, después de comprobar que no haya un cobro sin registrar. */
+export async function retomarPago(id: number, usuario: UsuarioToken): Promise<{ url: string }> {
+  const referencia = await operarPedido(id, async (pedido, contexto) => {
+    autorizar(pedido, usuario, true);
+    return (await contexto.buscarPago())?.referencia;
+  });
+  if (referencia) await reconciliarReferencia(referencia);
+  return crearPreferencia(id, usuario);
+}
+
 export async function revisarComprasPendientes(): Promise<void> {
-  const pedidos = new PedidoRepository();
   for (const id of await pedidosPorConciliar()) {
     try {
-      const referencia = await conPedido(id, async (_pedido, contexto) => (await contexto.buscarPago())?.referencia);
+      const referencia = await operarPedido(id, async (_pedido, contexto) => (await contexto.buscarPago())?.referencia);
      
       if (referencia) await reconciliarReferencia(referencia);
-      await pedidos.cancelarConReposicion(id, true);
+      await cancelarReservaVencida(id);
     } catch (error) {
       console.error(`No se pudo conciliar el pedido ${id}:`, error instanceof Error ? error.message : 'Error');
     }

@@ -30,10 +30,11 @@ const em: jest.Mocked<GestorPrueba> = {
   assign: jest.fn<GestorPrueba['assign']>(),
 };
 jest.unstable_mockModule('../shared/db/orm.js', () => ({ orm: { em } }));
-const { PedidoRepository } = await import('./pedido.repository.js');
+const { asignarEnvio, confirmarPedido, crearPedido } = await import('./pedido.service.js');
+const { cancelarPedido, cancelarPedidoPropio, cancelarReservaVencida } = await import('./pedido.cancelacion.service.js');
 const { PizzaRepository } = await import('../pizza/pizza.repository.js');
-const { ClienteRepository } = await import('../cliente/cliente.repository.js');
-const { IngredienteRepository } = await import('../ingrediente/ingrediente.repository.js');
+const { eliminarCliente } = await import('../cliente/cliente.service.js');
+const { eliminarIngrediente } = await import('../ingrediente/ingrediente.service.js');
 const { DetallePedido } = await import('../detalle-pedido/detalle-pedido.entity.js');
 
 beforeEach(() => {
@@ -67,7 +68,9 @@ describe('pedidos y borrados con historial', () => {
       detalles.push(detalle);
       return detalle;
     });
-    const resultado = await new PedidoRepository().addConItems(false, 1, [{ pizzaId: 1, cantidad: 3 }], 0.5);
+    const resultado = await crearPedido({
+      retiro: false, medio_pago: 'efectivo', monto_propina: 0.5, items: [{ pizzaId: 1, cantidad: 3 }]
+    }, 1);
     expect(ingrediente.stock).toBe(9.7);
     expect(resultado.total).toBe(0.3);
     expect(resultado.consumoIngredientes).toEqual([{ ingredienteId: 7, cantidad: 0.3 }]);
@@ -80,7 +83,7 @@ describe('pedidos y borrados con historial', () => {
   it.each(['Cancelado', 'Entregado', 'En camino'])('no confirma un pedido %s', async (estado) => {
     const pedido = { id: 1, estado };
     em.findOne.mockResolvedValue(pedido);
-    await expect(new PedidoRepository().confirmarConBloqueo(1)).rejects.toMatchObject({ statusCode: 409 });
+    await expect(confirmarPedido(1)).rejects.toMatchObject({ statusCode: 409 });
     expect(pedido.estado).toBe(estado);
     expect(em.flush).not.toHaveBeenCalled();
     expect(em.findOne.mock.calls[0][2]).toMatchObject({
@@ -104,10 +107,9 @@ describe('pedidos y borrados con historial', () => {
       cola = resultado.catch(() => undefined);
       return resultado;
     });
-    const repository = new PedidoRepository();
     const resultados = await Promise.allSettled([
-      repository.cancelarConReposicion(1),
-      repository.confirmarConBloqueo(1)
+      cancelarPedido(1),
+      confirmarPedido(1)
     ]);
     expect(resultados[0].status).toBe('fulfilled');
     expect(resultados[1].status).toBe('rejected');
@@ -125,9 +127,8 @@ describe('pedidos y borrados con historial', () => {
     const ingrediente = { id: 7, stock: 9.7 };
     em.findOne.mockResolvedValue(pedido);
     em.find.mockResolvedValue([ingrediente]);
-    const repository = new PedidoRepository();
-    expect(await repository.delete(1)).toBe(true);
-    expect(await repository.delete(1)).toBe(true);
+    expect((await cancelarPedido(1)).id).toBe(1);
+    expect((await cancelarPedido(1)).id).toBe(1);
     expect(pedido.estado).toBe('Cancelado');
     expect(ingrediente.stock).toBe(10);
     expect(pedido.envio).toEqual({ id: 8 });
@@ -146,14 +147,14 @@ describe('pedidos y borrados con historial', () => {
   it('impide borrar un cliente con pedidos', async () => {
     em.findOne.mockResolvedValue({ id: 1 });
     em.count.mockResolvedValue(1);
-    await expect(new ClienteRepository().delete(1)).rejects.toMatchObject({ statusCode: 409 });
+    await expect(eliminarCliente(1, 99)).rejects.toMatchObject({ statusCode: 409 });
     expect(em.remove).not.toHaveBeenCalled();
   });
 
   it('impide borrar un ingrediente de una receta', async () => {
     em.findOne.mockResolvedValue({ id: 7 });
     em.count.mockResolvedValue(1);
-    await expect(new IngredienteRepository().delete(7)).rejects.toMatchObject({ statusCode: 409 });
+    await expect(eliminarIngrediente(7)).rejects.toMatchObject({ statusCode: 409 });
     expect(em.remove).not.toHaveBeenCalled();
   });
 
@@ -164,7 +165,7 @@ describe('pedidos y borrados con historial', () => {
       id: 1,
       consumoIngredientes: [{ ingredienteId: 7, cantidad: 0.3 }]
     }]);
-    await expect(new IngredienteRepository().delete(7)).rejects.toMatchObject({ statusCode: 409 });
+    await expect(eliminarIngrediente(7)).rejects.toMatchObject({ statusCode: 409 });
     expect(em.remove).not.toHaveBeenCalled();
   });
 
@@ -201,17 +202,20 @@ describe('reserva y confirmación según medio de pago', () => {
       detalles.push(detalle);
       return detalle;
     });
-    const repository = new PedidoRepository();
-    const primero = await repository.addConItems(false, 1, [{ pizzaId: 1, cantidad: 2 }], 10, medio, 'uuid', 1500);
-    const segundo = await repository.addConItems(false, 1, [{ pizzaId: 1, cantidad: 2 }], 10, medio, 'uuid', 1500);
+    const compra = {
+      retiro: false, medio_pago: medio, monto_propina: 10, checkout_id: 'uuid', costo_envio: 1500,
+      items: [{ pizzaId: 1, cantidad: 2 }]
+    };
+    const primero = await crearPedido(compra, 1);
+    const segundo = await crearPedido(compra, 1);
     expect(segundo).toBe(primero);
     expect(ingrediente.stock).toBe(8);
     expect(primero.costo_envio).toBe(1500);
     expect(primero.estado).toBe(medio === 'efectivo' ? 'Pendiente' : 'Esperando pago');
     if (medio === 'mercadopago') {
-      await expect(repository.confirmarConBloqueo(4)).rejects.toMatchObject({ statusCode: 409 });
+      await expect(confirmarPedido(4)).rejects.toMatchObject({ statusCode: 409 });
     } else {
-      await repository.confirmarConBloqueo(4);
+      await confirmarPedido(4);
       expect(primero.estado).toBe('En preparación');
     }
   });
@@ -220,9 +224,8 @@ describe('reserva y confirmación según medio de pago', () => {
     const ingrediente = { id: 7, stock: 8 };
     em.findOne.mockImplementation(async (entidad) => entidad.name === 'Pago' ? null : pedido);
     em.find.mockResolvedValue([ingrediente]);
-    const repository = new PedidoRepository();
-    await repository.cancelarConReposicion(4, true);
-    await repository.cancelarConReposicion(4, true);
+    await cancelarReservaVencida(4);
+    await cancelarReservaVencida(4);
     expect(pedido.estado).toBe('Cancelado');
     expect(ingrediente.stock).toBe(10);
   });
@@ -230,13 +233,49 @@ describe('reserva y confirmación según medio de pago', () => {
     const pedido = { id: 4, estado: 'Esperando pago', vence_pago: new Date(0) };
     em.findOne.mockImplementation(async (entidad) => entidad.name === 'Pago'
       ? { movimientos: { '100': { estado: 'pending', reembolsado: 0 } } } : pedido);
-    await new PedidoRepository().cancelarConReposicion(4, true);
+    await cancelarReservaVencida(4);
     expect(pedido.estado).toBe('Esperando pago');
     expect(em.find).not.toHaveBeenCalled();
   });
   it('impide cambiar el envío ya incluido en la compra', async () => {
     const pedido = { id: 4, medio_pago: 'efectivo', estado: 'En preparación', retiro: false, costo_envio: 1500 };
     em.findOne.mockImplementation(async (entidad) => entidad.name === 'Pago' ? null : pedido);
-    await expect(new PedidoRepository().asignarEnvioConRepartidor(4, 2, 2000)).rejects.toMatchObject({ statusCode: 409 });
+    await expect(asignarEnvio(4, 2, 2000)).rejects.toMatchObject({ statusCode: 409 });
   });
+});
+
+describe('cancelación hecha por el cliente', () => {
+  const usuario = { id: 1, email: 'cliente@example.com', nivel_permisos: 0 };
+  const pedidoPropio = (cambios = {}) => ({
+    id: 4, cliente: { id: 1 }, medio_pago: 'efectivo', estado: 'Pendiente',
+    consumoIngredientes: [{ ingredienteId: 7, cantidad: 2 }], ...cambios
+  });
+
+  it('cancela su pedido pendiente en efectivo y repone el stock', async () => {
+    const pedido = pedidoPropio();
+    const ingrediente = { id: 7, stock: 8 };
+    em.findOne.mockResolvedValue(pedido);
+    em.find.mockResolvedValue([ingrediente]);
+    await cancelarPedidoPropio(4, usuario);
+    expect(pedido.estado).toBe('Cancelado');
+    expect(ingrediente.stock).toBe(10);
+  });
+
+  it.each([
+    ['de otro cliente', { cliente: { id: 2 } }, 403],
+    ['pagado con Mercado Pago', { medio_pago: 'mercadopago' }, 409],
+    ['en preparación', { estado: 'En preparación' }, 409],
+  ])('rechaza un pedido %s sin tocar el stock', async (_caso, cambios, statusCode) => {
+    const pedido = pedidoPropio(cambios);
+    const estadoInicial = pedido.estado;
+    em.findOne.mockResolvedValue(pedido);
+    await expect(cancelarPedidoPropio(4, usuario)).rejects.toMatchObject({ statusCode });
+    expect(pedido.estado).toBe(estadoInicial);
+    expect(em.find).not.toHaveBeenCalled();
+  });
+});
+
+it('un administrador no puede eliminar su propia cuenta', async () => {
+  await expect(eliminarCliente(1, 1)).rejects.toMatchObject({ statusCode: 409 });
+  expect(em.transactional).not.toHaveBeenCalled();
 });

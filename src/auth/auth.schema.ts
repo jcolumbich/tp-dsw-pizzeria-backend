@@ -15,25 +15,15 @@ export const loginSchema = z.strictObject({
     ),
 });
 
-export const registerSchema = z.strictObject({
-  nombre: crearClienteSchema.shape.nombre,
-  apellido: crearClienteSchema.shape.apellido,
-  email: crearClienteSchema.shape.email,
-  contrasenia: z
-    .string()
-    .min(6, 'La contraseña debe tener al menos 6 caracteres')
-    .refine(
-      (valor) => new TextEncoder().encode(valor).length <= 72,
-      {
-        message:
-          'La contraseña admite hasta 72 bytes UTF-8; algunos caracteres ocupan más de un byte',
-      }
-    )
-    .refine(
-      (valor) => valor.trim().length > 0,
-      {
-        message: 'La contraseña no puede contener solamente espacios',
-      }
-    ),
-  domicilio: crearClienteSchema.shape.domicilio,
+export const registerSchema = crearClienteSchema.pick({
+  nombre: true,
+  apellido: true,
+  email: true,
+  contrasenia: true,
+  domicilio: true,
 });
+
+export const perfilSchema = crearClienteSchema.pick({ domicilio: true });
+
+export type LoginInput = z.infer<typeof loginSchema>;
+export type RegisterInput = z.infer<typeof registerSchema>;

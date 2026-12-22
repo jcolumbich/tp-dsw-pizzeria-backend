@@ -4,7 +4,7 @@ import { Repartidor } from './repartidor.entity.js';
 import { RepartidorRepository } from './repartidor.repository.js';
 import { ClienteRepository } from '../cliente/cliente.repository.js';
 import { HttpError } from '../shared/http-error.js';
-import { crearRepartidorSchema, actualizarRepartidorSchema } from './repartidor.schema.js';
+import type { ActualizarRepartidorInput, CrearRepartidorInput } from './repartidor.schema.js';
 
 const repository = new RepartidorRepository();
 const clienteRepository = new ClienteRepository();
@@ -32,13 +32,7 @@ export async function buscarRepartidor(id: number): Promise<Repartidor> {
   return repartidor;
 }
 
-export async function crearRepartidor(entrada: unknown): Promise<Repartidor> {
-  const resultado = crearRepartidorSchema.safeParse(entrada);
-  if (!resultado.success) {
-    throw new HttpError(400, resultado.error.issues[0]?.message ?? 'Datos inválidos');
-  }
-  const datos = resultado.data;
-
+export async function crearRepartidor(datos: CrearRepartidorInput): Promise<Repartidor> {
   const repartidorExistente = await repository.findByEmail(datos.email);
   const clienteExistente = await clienteRepository.findByEmail(datos.email);
   if (repartidorExistente || clienteExistente) {
@@ -60,16 +54,10 @@ export async function crearRepartidor(entrada: unknown): Promise<Repartidor> {
   return repository.add(repartidor);
 }
 
-export async function actualizarRepartidor(id: number, entrada: unknown): Promise<Repartidor> {
-  const resultado = actualizarRepartidorSchema.safeParse(entrada);
-  if (!resultado.success) {
-    throw new HttpError(400, resultado.error.issues[0]?.message ?? 'Datos inválidos');
-  }
-
+export async function actualizarRepartidor(id: number, datos: ActualizarRepartidorInput): Promise<Repartidor> {
   const actual = await repository.findOne(id);
   if (!actual) throw new HttpError(404, 'Repartidor no encontrado');
 
-  const datos = resultado.data;
   const cambios: Partial<Repartidor> = {};
 
   if (datos.nombre !== undefined) cambios.nombre = datos.nombre;

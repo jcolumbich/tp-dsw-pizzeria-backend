@@ -1,13 +1,44 @@
 import { respuestaPagina, patronBusqueda } from '../shared/listado.js';
 import type { FiltroPersona, Pagina } from '../shared/listado.js';
-import { LockMode } from '@mikro-orm/core';
+import { EntityManager, LockMode } from '@mikro-orm/core';
 import { orm } from '../shared/db/orm.js';
 import { Cliente } from './cliente.entity.js';
-import { Repository } from '../shared/repository.js';
 import { Pedido } from '../pedido/pedido.entity.js';
-import { HttpError } from '../shared/http-error.js';
 
-export class ClienteRepository implements Repository<Cliente> {
+/** Lecturas y escrituras dentro de una transacción de clientes. Las reglas las aplica el service. */
+export class TransaccionCliente {
+  constructor(private readonly em: EntityManager) {}
+
+  bloquearCliente(id: number): Promise<Cliente | null> {
+    return this.em.findOne(Cliente, { id }, { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true });
+  }
+
+  contarPedidos(clienteId: number): Promise<number> {
+    return this.em.count(Pedido, { cliente: clienteId });
+  }
+
+  contarEntregasEnCurso(clienteId: number): Promise<number> {
+    return this.em.count(Pedido, {
+      cliente: clienteId,
+      retiro: false,
+      estado: { $nin: ['Cancelado', 'Entregado'] },
+    });
+  }
+
+  eliminar(cliente: Cliente): void {
+    this.em.remove(cliente);
+  }
+
+  async guardar(): Promise<void> {
+    await this.em.flush();
+  }
+}
+
+export class ClienteRepository {
+  transaccion<T>(accion: (tx: TransaccionCliente) => Promise<T>): Promise<T> {
+    return orm.em.transactional((em) => accion(new TransaccionCliente(em)));
+  }
+
   async findPagina(filtros: FiltroPersona): Promise<Pagina<Cliente>> {
     const consulta = orm.em.createQueryBuilder(Cliente, 'e').select(['id', 'nombre', 'apellido', 'email', 'domicilio', 'estado', 'nivel_permisos']).where({});
     if (filtros.estado !== undefined) consulta.andWhere({ estado: filtros.estado });
@@ -52,32 +83,5 @@ export class ClienteRepository implements Repository<Cliente> {
     await orm.em.flush();
 
     return cliente;
-  }
-
-  async delete(id: number): Promise<boolean> {
-    return orm.em.transactional(async (em) => {
-      const cliente = await em.findOne(
-        Cliente,
-        { id },
-        {
-          lockMode: LockMode.PESSIMISTIC_WRITE,
-          refresh: true,
-        }
-      );
-
-      if (!cliente) return false;
-
-      if (await em.count(Pedido, { cliente: id }) > 0) {
-        throw new HttpError(
-          409,
-          'El cliente tiene pedidos registrados. Podés marcarlo como inactivo para conservar el historial.'
-        );
-      }
-
-      em.remove(cliente);
-      await em.flush();
-
-      return true;
-    });
   }
 }

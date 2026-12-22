@@ -39,7 +39,7 @@ export async function update(req: Request, res: Response) {
     if (!Number.isSafeInteger(id) || id <= 0) {
       return res.status(400).json({ message: 'El ID provisto debe ser un número entero positivo válido' });
     }
-    const cliente = await service.actualizarCliente(id, req.body.clienteInput);
+    const cliente = await service.actualizarCliente(id, req.body.clienteInput, req.usuario!.id);
     return res.status(200).json({ message: 'Cliente actualizado', data: cliente });
   } catch (error) {
     return handleError(res, error);
@@ -52,7 +52,7 @@ export async function remove(req: Request, res: Response) {
     if (!Number.isSafeInteger(id) || id <= 0) {
       return res.status(400).json({ message: 'El ID provisto debe ser un número entero positivo válido' });
     }
-    await service.eliminarCliente(id);
+    await service.eliminarCliente(id, req.usuario!.id);
     return res.status(200).json({ message: 'Cliente eliminado exitosamente' });
   } catch (error) {
     return handleError(res, error);

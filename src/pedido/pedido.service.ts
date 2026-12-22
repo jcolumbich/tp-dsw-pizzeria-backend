@@ -1,14 +1,24 @@
 import { validarQuery } from '../shared/listado.js';
 import { filtroPedidoSchema } from './pedido.schema.js';
+import type { ActualizarPedidoInput, CrearPedidoInput } from './pedido.schema.js';
 import type { UsuarioToken } from '../auth/auth.middleware.js';
 import { crearPreferencia } from '../pago/pago.service.js';
+import { centavos, estadoPago } from '../pago/pago.logic.js';
 import { Pedido } from './pedido.entity.js';
+import type { Pizza } from '../pizza/pizza.entity.js';
+import type { Ingrediente } from '../ingrediente/ingrediente.entity.js';
+import type { IngredientePizza } from '../ingrediente-pizza/ingrediente-pizza.entity.js';
 import { PedidoRepository } from './pedido.repository.js';
-import type { ItemPedidoInput } from './pedido.repository.js';
+import type { TransaccionPedido } from './pedido.repository.js';
+import { cancelarPedido } from './pedido.cancelacion.service.js';
+import { tarifaEnvio } from './pedido.checkout.js';
+import { calcularTotalPedido, validarPizzaDisponible } from './pedido.logic.js';
 import { HttpError } from '../shared/http-error.js';
-import { crearPedidoConClienteSchema, actualizarPedidoSchema, asignarEnvioSchema } from './pedido.schema.js';
+import { redondearStock } from '../shared/numero.schema.js';
 
 const repository = new PedidoRepository();
+
+const MINUTOS_PARA_PAGAR = 30;
 
 export async function listarPedidos(entrada: unknown, usuario: UsuarioToken) {
   const filtros = validarQuery(filtroPedidoSchema, entrada);
@@ -19,69 +29,124 @@ export async function listarPedidos(entrada: unknown, usuario: UsuarioToken) {
   return repository.findPagina(filtros, esCliente ? usuario.id : undefined);
 }
 
-export async function buscarPedido(id: number): Promise<Pedido> {
+export async function buscarPedido(id: number, usuario: UsuarioToken): Promise<Pedido> {
   const pedido = await repository.findOne(id);
   if (!pedido) throw new HttpError(404, 'Pedido no encontrado');
+  if (usuario.nivel_permisos === 0 && pedido.cliente?.id !== usuario.id) {
+    throw new HttpError(403, 'No tenés permiso para consultar este pedido');
+  }
   return pedido;
 }
 
-export async function crearPedido(retiro: unknown, clienteId: unknown, items: unknown, montoPropina: unknown = 0, medioPago: unknown = 'efectivo', checkoutId?: unknown, costoEnvio?: unknown): Promise<Pedido> {
-  const resultado = crearPedidoConClienteSchema.safeParse({ retiro, clienteId, items, monto_propina: montoPropina, medio_pago: medioPago, checkout_id: checkoutId, costo_envio: costoEnvio });
-  if (!resultado.success) {
-    throw new HttpError(400, resultado.error.issues[0]?.message ?? 'Datos inválidos');
+// ---------------------------------------------------------------- Alta
+
+async function obtenerPizzasDisponibles(
+  tx: TransaccionPedido,
+  items: CrearPedidoInput['items']
+): Promise<Map<number, Pizza>> {
+  const pizzas = await tx.buscarPizzas(items.map((item) => item.pizzaId));
+  const pizzasPorId = new Map<number, Pizza>(pizzas.map((pizza) => [pizza.id, pizza]));
+  for (const item of items) {
+    const pizza = pizzasPorId.get(item.pizzaId);
+    if (!pizza) throw new HttpError(404, `No existe una pizza con id ${item.pizzaId}`);
+    validarPizzaDisponible(pizza);
   }
-  const datos = resultado.data;
-  const itemsAgrupados = new Map<number, number>();
-  for (const item of datos.items) {
-    itemsAgrupados.set(item.pizzaId, (itemsAgrupados.get(item.pizzaId) ?? 0) + item.cantidad);
+  return pizzasPorId;
+}
+
+function calcularConsumo(
+  items: CrearPedidoInput['items'],
+  pizzasPorId: Map<number, Pizza>,
+  recetas: IngredientePizza[]
+): Map<number, number> {
+  const consumo = new Map<number, number>();
+  for (const item of items) {
+    const receta = recetas.filter((ingredientePizza) => ingredientePizza.pizza.id === item.pizzaId);
+    if (receta.length === 0) {
+      throw new HttpError(400, `La pizza "${pizzasPorId.get(item.pizzaId)!.nombre}" no tiene ingredientes cargados`);
+    }
+    for (const { ingrediente, cantidad } of receta) {
+      const necesaria = redondearStock(cantidad * item.cantidad);
+      consumo.set(ingrediente.id, redondearStock((consumo.get(ingrediente.id) ?? 0) + necesaria));
+    }
   }
-  const itemsPedido: ItemPedidoInput[] = [...itemsAgrupados.entries()].map(
-    ([pizzaId, cantidad]) => ({ pizzaId, cantidad })
+  return consumo;
+}
+
+async function descontarStock(tx: TransaccionPedido, consumo: Map<number, number>): Promise<void> {
+  const ingredientes = await tx.bloquearIngredientes([...consumo.keys()]);
+  const ingredientesPorId = new Map<number, Ingrediente>(
+    ingredientes.map((ingrediente) => [ingrediente.id, ingrediente])
   );
-  return repository.addConItems(datos.retiro, datos.clienteId, itemsPedido, datos.monto_propina, datos.medio_pago, datos.checkout_id, datos.costo_envio);
+  for (const [ingredienteId, necesaria] of consumo) {
+    const ingrediente = ingredientesPorId.get(ingredienteId);
+    if (!ingrediente) throw new HttpError(404, `No existe el ingrediente con id ${ingredienteId}`);
+    if (ingrediente.stock < necesaria) {
+      throw new HttpError(409, `Stock insuficiente de "${ingrediente.nombre}". Disponible: ${ingrediente.stock}. Necesario: ${necesaria}`);
+    }
+  }
+  for (const [ingredienteId, necesaria] of consumo) {
+    const ingrediente = ingredientesPorId.get(ingredienteId)!;
+    ingrediente.stock = redondearStock(ingrediente.stock - necesaria);
+  }
 }
 
-export async function actualizarPedido(id: number, entrada: Partial<{ retiro: boolean; estado: string }>): Promise<Pedido> {
-  const resultado = actualizarPedidoSchema.safeParse(entrada);
-  if (!resultado.success) {
-    throw new HttpError(400, resultado.error.issues[0]?.message ?? 'Solo se puede actualizar el estado del pedido');
-  }
-  const datos = resultado.data;
-  if (datos.estado === 'Entregado') {
-    const pedidoEntregado = await repository.marcarEntregado(id);
-    if (!pedidoEntregado) throw new HttpError(404, 'Pedido no encontrado');
-    return pedidoEntregado;
-  }
-  if (datos.estado === 'Cancelado') {
-    const pedidoCancelado = await repository.cancelarConReposicion(id);
-    if (!pedidoCancelado) throw new HttpError(404, 'Pedido no encontrado');
-    return pedidoCancelado;
-  }
-  if (datos.estado !== 'En preparación') {
-    throw new HttpError(409, 'Para pasar un pedido a En camino tenés que asignar su envío');
-  }
-  const pedido = await repository.confirmarConBloqueo(id);
-  if (!pedido) throw new HttpError(404, 'Pedido no encontrado');
-  return pedido;
+export async function crearPedido(datos: CrearPedidoInput, clienteId: number): Promise<Pedido> {
+  return repository.transaccion(async (tx) => {
+    const cliente = await tx.bloquearCliente(clienteId);
+    if (!cliente) throw new HttpError(404, `No existe un cliente con id ${clienteId}`);
+    if (!cliente.estado) throw new HttpError(400, 'El cliente se encuentra dado de baja');
+
+    // Reintentar la misma compra devuelve el pedido ya creado, sin duplicarlo.
+    if (datos.checkout_id) {
+      const anterior = await tx.buscarPorCheckout(datos.checkout_id);
+      if (anterior) {
+        if (anterior.cliente?.id !== clienteId) throw new HttpError(409, 'La compra ya existe');
+        return anterior;
+      }
+    }
+
+    const costoEnvio = datos.retiro ? 0 : tarifaEnvio();
+    if (datos.costo_envio !== undefined && centavos(datos.costo_envio) !== centavos(costoEnvio)) {
+      throw new HttpError(409, 'La tarifa de envío cambió. Recargá la página antes de confirmar');
+    }
+
+    const pizzasPorId = await obtenerPizzasDisponibles(tx, datos.items);
+    const recetas = await tx.buscarRecetas([...pizzasPorId.keys()]);
+    const consumo = calcularConsumo(datos.items, pizzasPorId, recetas);
+    await descontarStock(tx, consumo);
+
+    const conMercadoPago = datos.medio_pago === 'mercadopago';
+    const pedido = tx.crearPedido({
+      retiro: datos.retiro,
+      cliente,
+      estado: conMercadoPago ? 'Esperando pago' : 'Pendiente',
+      medio_pago: datos.medio_pago,
+      costo_envio: costoEnvio,
+      checkout_id: datos.checkout_id,
+      vence_pago: conMercadoPago ? new Date(Date.now() + MINUTOS_PARA_PAGAR * 60_000) : undefined,
+      dia: new Date(),
+      total: calcularTotalPedido(datos.items.map((item) => ({
+        cantidad: item.cantidad,
+        precioUnitario: pizzasPorId.get(item.pizzaId)!.precio
+      }))),
+      monto_propina: datos.monto_propina,
+      consumoIngredientes: [...consumo.entries()].map(([ingredienteId, cantidad]) => ({ ingredienteId, cantidad }))
+    });
+    for (const item of datos.items) {
+      const pizza = pizzasPorId.get(item.pizzaId)!;
+      tx.crearDetalle({ pedido, pizza, cantidad: item.cantidad, precio_unitario: pizza.precio });
+    }
+    await tx.guardar();
+
+    const pedidoCompleto = await tx.buscarCompleto(pedido.id);
+    if (!pedidoCompleto) throw new Error('No se pudo recuperar el pedido creado');
+    return pedidoCompleto;
+  });
 }
 
-export async function asignarEnvio(pedidoId: number, repartidorId: number, costo: number): Promise<Pedido> {
-  const resultado = asignarEnvioSchema.safeParse({ repartidorId, costo });
-  if (!resultado.success) {
-    throw new HttpError(400, resultado.error.issues[0]?.message ?? 'Datos de envío inválidos');
-  }
-  const datos = resultado.data;
-  return repository.asignarEnvioConRepartidor(pedidoId, datos.repartidorId, datos.costo);
-}
-
-export async function eliminarPedido(id: number): Promise<void> {
-  const eliminado = await repository.delete(id);
-  if (!eliminado) throw new HttpError(404, 'Pedido no encontrado');
-}
-
-export async function finalizarCompra(datos: Record<string, unknown>, usuario: UsuarioToken) {
-  const pedido = await crearPedido(datos.retiro, usuario.id, datos.items, datos.monto_propina,
-    datos.medio_pago, datos.checkout_id, datos.costo_envio);
+export async function finalizarCompra(datos: CrearPedidoInput, usuario: UsuarioToken) {
+  const pedido = await crearPedido(datos, usuario.id);
   let checkout: { url: string } | null = null;
   if (pedido.medio_pago === 'mercadopago' && pedido.estado === 'Esperando pago') {
     try { checkout = await crearPreferencia(pedido.id, usuario); }
@@ -93,4 +158,113 @@ export async function finalizarCompra(datos: Record<string, unknown>, usuario: U
     }
   }
   return { ...repository.serializar(pedido), checkoutUrl: checkout?.url };
+}
+
+// ---------------------------------------------------------------- Cambios de estado
+
+async function exigirPagoAprobado(tx: TransaccionPedido, pedido: Pedido): Promise<void> {
+  const pago = await tx.buscarPago(pedido.id);
+  if ((pedido.medio_pago === 'mercadopago' || pago) && estadoPago(pago?.movimientos) !== 'aprobado') {
+    throw new HttpError(409, 'El pago debe estar aprobado antes de preparar o entregar el pedido');
+  }
+}
+
+export async function confirmarPedido(id: number): Promise<Pedido> {
+  return repository.transaccion(async (tx) => {
+    const pedido = await tx.bloquearPedido(id);
+    if (!pedido) throw new HttpError(404, 'Pedido no encontrado');
+    await exigirPagoAprobado(tx, pedido);
+    if (pedido.estado !== 'Pendiente' && pedido.estado !== 'En preparación') {
+      throw new HttpError(409, 'Solo se puede confirmar un pedido pendiente');
+    }
+    pedido.estado = 'En preparación';
+    await tx.guardar();
+    await tx.cargarRelaciones(pedido);
+    return pedido;
+  });
+}
+
+export async function asignarEnvio(
+  pedidoId: number,
+  repartidorId: number,
+  costo: number,
+  montoPropina?: number
+): Promise<Pedido> {
+  return repository.transaccion(async (tx) => {
+    const pedido = await tx.bloquearPedido(pedidoId);
+    if (!pedido) throw new HttpError(404, 'Pedido no encontrado');
+    await exigirPagoAprobado(tx, pedido);
+    if (pedido.costo_envio != null && centavos(costo) !== centavos(pedido.costo_envio)) {
+      throw new HttpError(409, 'El costo del envío ya quedó fijado al comprar');
+    }
+    if (pedido.medio_pago && montoPropina !== undefined && centavos(montoPropina) !== centavos(pedido.monto_propina)) {
+      throw new HttpError(409, 'La propina ya quedó fijada al comprar');
+    }
+    if (pedido.retiro) {
+      throw new HttpError(400, 'No se puede asignar un envío a un pedido con retiro en el local');
+    }
+    if (await tx.buscarEnvio(pedidoId)) throw new HttpError(409, 'El pedido ya tiene un envío asignado');
+    if (pedido.estado !== 'En preparación') {
+      throw new HttpError(409, 'Confirmá el pedido antes de asignar el envío');
+    }
+
+    const repartidor = await tx.bloquearRepartidor(repartidorId);
+    if (!repartidor) throw new HttpError(404, 'Repartidor no encontrado');
+    if (!repartidor.estado) throw new HttpError(400, 'El repartidor seleccionado no está activo');
+
+    const propina = montoPropina ?? pedido.monto_propina ?? 0;
+    pedido.envio = tx.crearEnvio({ costo, monto_propina: propina, pedido });
+    pedido.monto_propina = propina;
+    pedido.repartidor = repartidor;
+    pedido.estado = 'En camino';
+    await tx.guardar();
+    await tx.cargarRelaciones(pedido);
+    return pedido;
+  });
+}
+
+export async function marcarEntregado(id: number): Promise<Pedido> {
+  return repository.transaccion(async (tx) => {
+    const pedido = await tx.bloquearPedido(id);
+    if (!pedido) throw new HttpError(404, 'Pedido no encontrado');
+    await tx.cargarRelaciones(pedido);
+    await exigirPagoAprobado(tx, pedido);
+    if (pedido.estado === 'Entregado') return pedido;
+    if (pedido.estado === 'Cancelado') throw new HttpError(409, 'No se puede entregar un pedido cancelado');
+    if (pedido.estado !== (pedido.retiro ? 'En preparación' : 'En camino')) {
+      throw new HttpError(409, pedido.retiro
+        ? 'El pedido debe estar en preparación antes de confirmar el retiro'
+        : 'El pedido debe estar en camino antes de confirmar la entrega');
+    }
+
+    if (!pedido.retiro) {
+      if (!pedido.envio || !pedido.repartidor) {
+        throw new HttpError(409, 'El pedido debe tener un envío y un repartidor asignados');
+      }
+      // La propina se acredita al entregar: un pedido entregado ya no se puede cancelar.
+      const repartidor = await tx.bloquearRepartidor(pedido.repartidor.id);
+      if (!repartidor) throw new HttpError(404, 'Repartidor no encontrado');
+      repartidor.monto_propina_total =
+        (centavos(repartidor.monto_propina_total) + centavos(pedido.monto_propina ?? 0)) / 100;
+    }
+
+    pedido.estado = 'Entregado';
+    await tx.guardar();
+    return pedido;
+  });
+}
+
+export async function actualizarPedido(id: number, datos: ActualizarPedidoInput): Promise<Pedido> {
+  switch (datos.estado) {
+    case 'En preparación':
+      return confirmarPedido(id);
+    case 'Entregado':
+      return marcarEntregado(id);
+    case 'Cancelado':
+      return cancelarPedido(id);
+    case 'En camino':
+      throw new HttpError(409, 'Para pasar un pedido a En camino tenés que asignar su envío');
+    case 'Pendiente':
+      throw new HttpError(409, 'Un pedido no puede volver a Pendiente');
+  }
 }

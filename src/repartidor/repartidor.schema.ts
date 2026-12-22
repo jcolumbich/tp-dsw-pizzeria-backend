@@ -60,3 +60,6 @@ export const actualizarRepartidorSchema = crearRepartidorSchema
     (datos) => Object.values(datos).some((valor) => valor !== undefined),
     { message: 'Debe enviar al menos un campo para actualizar' }
   );
+
+export type CrearRepartidorInput = z.infer<typeof crearRepartidorSchema>;
+export type ActualizarRepartidorInput = z.infer<typeof actualizarRepartidorSchema>;

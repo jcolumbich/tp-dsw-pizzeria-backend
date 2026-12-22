@@ -1,6 +1,7 @@
 import { tarifaEnvio } from './pedido.checkout.js';
 import { Request, Response } from 'express';
 import * as service from './pedido.service.js';
+import { cancelarPedido, cancelarPedidoPropio } from './pedido.cancelacion.service.js';
 import { handleError } from '../shared/handle-error.js';
 
 export async function findAll(req: Request, res: Response) {
@@ -20,10 +21,7 @@ export async function findOne(req: Request, res: Response) {
       return res.status(400).json({ message: 'El ID provisto debe ser un número entero positivo válido' });
     }
     if (!req.usuario) return res.status(401).json({ message: 'Usuario no autenticado' });
-    const pedido = await service.buscarPedido(id);
-    if (req.usuario.nivel_permisos === 0 && pedido.cliente?.id !== req.usuario.id) {
-      return res.status(403).json({ message: 'No tenés permiso para consultar este pedido' });
-    }
+    const pedido = await service.buscarPedido(id, req.usuario);
     return res.status(200).json({ data: pedido });
   } catch (error) {
     return handleError(res, error);
@@ -32,11 +30,7 @@ export async function findOne(req: Request, res: Response) {
 
 export async function add(req: Request, res: Response) {
   try {
-    if (!req.usuario) return res.status(401).json({ message: 'Usuario no autenticado' });
-    if (req.usuario.nivel_permisos !== 0) {
-      return res.status(403).json({ message: 'Solo los clientes pueden crear pedidos' });
-    }
-    const nuevoPedido = await service.finalizarCompra(req.body.pedidoInput, req.usuario);
+    const nuevoPedido = await service.finalizarCompra(req.body.pedidoInput, req.usuario!);
     return res.status(201).json({ message: 'Pedido creado con éxito', data: nuevoPedido });
   } catch (error) {
     return handleError(res, error);
@@ -62,8 +56,21 @@ export async function remove(req: Request, res: Response) {
     if (!Number.isSafeInteger(id) || id <= 0) {
       return res.status(400).json({ message: 'El ID provisto debe ser un número entero positivo válido' });
     }
-    await service.eliminarPedido(id);
+    await cancelarPedido(id);
     return res.status(200).json({ message: 'Pedido cancelado. Se conserva su historial.' });
+  } catch (error) {
+    return handleError(res, error);
+  }
+}
+
+export async function cancelar(req: Request, res: Response) {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({ message: 'El ID provisto debe ser un número entero positivo válido' });
+    }
+    const pedido = await cancelarPedidoPropio(id, req.usuario!);
+    return res.status(200).json({ message: 'Pedido cancelado', data: pedido });
   } catch (error) {
     return handleError(res, error);
   }

@@ -33,4 +33,8 @@ export class Pizza extends BaseEntity {
     lazy: true,
   })
   imagenContenido?: Buffer;
+
+  /** Calculado al consultar, no es una columna: no alcanza el stock para preparar una unidad. */
+  @Property({ type: 'boolean', persist: false })
+  agotada?: boolean;
 }

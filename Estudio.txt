@@ -1,0 +1,140 @@
+Capas y sus funciones:
+
+ BACK:
+ Routes: Que atiende cada url y metodo http, que middleware ejecutan
+ Schema: Define las reglas para validar los datos recibidios; un middleware aplica esas reglas
+ Controller: Toma los datos de la peticion, llama service y devuelve la respuesta http
+ Service: Logica del negocio y coordinacion de operaciones
+ Repository: comunicacion con la base de datos
+ Entity: define la representacion de una entidad
+
+ FRONT:
+ Views: pantallas; coordinan acciones del usuario y mantienen el estado
+ Components: piezas reultilizables de la interfaz, botones cantidad, alertas,etc
+ Schemas: validan los datos ingresados antes de enviarlos al backend
+ Services: Preparan las peticiones al backend y procesan las respuestas
+ Cliente HTTP: funciones para realizar peticiones, preparar encabezados con el token y manejar errores de autenticacion
+ Interfaces: define estructura y los tipos que deben tener los datos durante el desarrollo
+ Context: mantiene y comparte informacion entre componentes, como la sesion del usuarios
+ Hooks: agrupan logica reultilizable de react, como cargar un listado o acceder la sesion
+ Utils: contienen funciones auxiliares como calcular totales o formatear precios
+ Rutas: determinan que pantalla mostrar segun la url y controlan el acceso desde la interfaz
+ css/assets: definen la apariencia y aportan imagenes, iconos y otros recursos visuales
+
+Flujo basico en el back:
+ Routes -> middlewares seguridad y validacion -> Controller -> Service -> Repository -> base
+
+Flujo crear Pedido Back/Front:
+ crearPedidoForm (Eleccion de pizzas, cantidades, retiro, etc; las guarda en useState)
+ -> crearPedidoSchema(Valida datos antes de enviar) 
+ -> pedidoService (prepara la peticion con los datos del pedido, items too) 
+ -> clienteHttpFront (prepara encabezado con token y fechAuth envia peticion http)
+ -> Routes (back) (recibe la peticion y ejecuta middlewares y el controller configurados)
+ -> Middlewares del Back (verifican identidad, los permisos y los datos usando schemaBack)
+ -> Controller(back) (toma los datos validados, los datos del usuario autenticado y espera resultado)
+ -> Service(back) (aplica reglas de negocio, comprueba datos, calcula importes, cooridna creacion pedido)
+ -> Repository (back) (realizan consultas y guardan consultas necesarias usando las entidades)
+ -> RespuestaFront (vuelve al controller, que responde en JSON)
+ -> Actualizacion de la pantalla (formulario actualiza su estado y REACT muestra el resultado)
+
+FLUJOS POR PARTES: 
+ Front : View -> Schema -> Service -> Cliente HTTP
+ Back: Routes -> Middlewares -> Controller -> Service -> Repository ->  BD
+ Respuesta: Base -> Repository -> Service -> Controller -> Service del Front -> View
+
+Tecnologias por partes:
+ BACK:
+  -Express: define rutas de la HTTP y encadena middleware que procesas cada peticion
+  -MikroORM: mapea las entidades en tablas y genera consultas (BIBLOTECA); no hace falta escribir cada consulta a mano
+  -bcryptjs: esconde contrasenias, guarda hash (BIBLOTECA)
+  -JsonWebTOken: genera y verifica jwt (token firmado que identifica al usuario autenticado en cada peticion) (BIBLOTECA)
+  -Multer: procesa archivos subidos (BIBLOTECA)
+  -Shatp: procesa imagenes (BIBLOTECA)
+  -Jest: framework de testing, ejecuta los test unitarios y de integracion en el back #FRAMEWORK
+  -Node: entorno de ejecuion que permite correr javasript fuera del navegador #ENTORNO
+ 
+ FRONT:
+  -React: libreria con componentes reultilizables (BIBLOTECA)
+  -ReacRooter: manejo de enrrutamiento del lado del clienteHttpFront (BIBLOTECA)
+  -Testing Library: prueba los componentes simulando lo que hace el usuario (BIBLOTECA)
+  -Vite: servidor de des y herramiento de build; compula y empaqueta el codigo #HERRAMIENTA
+  -Vitest: ejecuta test unitarios y componentes del front #FRAMEWORK
+  -PlayWright: framework de test end-to-end, automatiza el navegador real que recurre la app como lo haria un usuario
+  -CSS: lenguaje de estilos, colores, tipograficas
+  -Fetch API: hace peticiones http al back y reune las respuestas en json #API
+
+API: 
+ Se ultiliza una api propia, se ultilizo express para contruirla
+ FRONT -> BACK (api propia, mediante peticiones HTTP con fetch y datos en json)
+ BACK -> BASE DE DATOS (mikroORM con drive mysql)
+ BACK -> MERCADOPAGO (api externa de mercado pago)
+
+TESTS: 
+ BACK: JEST(pruebas) y SUPERTEST(endpoints)
+ -Lenguaje: type que se transforma en javascript
+ -Tests: jest ejecuta las pruebas y comprueba resultados. Supertest permite hacer peticiones a los endpoints para probar sus respuestas
+ -Autenticacion: bcryptjs compara la contrasenia con su hash.jsonwebtoken genera y verifica el token JWT.
+
+ FRONT: VISTEST(pruebas), REACT TESTING LIBRARY (probar componentes), PLAYWRIGHT (probar recorridos en el navegador)
+  -Lenguaje Y Frame: Typescript y react
+  -Tests: Vitest ejecuta las pruebas y react testing library permite probar componentes y su comportamiento
+  -Pruebas Navegador: PlayWright prueba recorridos como login, busquedas y checkout; estos tests simulan las respuestas de la api
+  -Sesion y Autenticacion: AuthProvider administa la sesion; el token guarda localStorage o sessionStorage y los services lo envian al back
+  -COntrol de acceso: ruta protegida controla las pantallas que puede ver el usuaio segun su sesion y nivel
+ E2E: prueba un recorrido de usuario a traves de la aplicacion
+
+END POINDS:
+ son los puntos de entrada de la api, combinan un metodo http y una url para realizar una operacion
+ se definen en el back como routes y app.ts 
+
+AUTENTICACION: (HASH = algoritmo de contrasenaias, contrasenia o dato "encriptado" )
+ Comprubea quien sos y la autorizacion determina que podes hacer
+ 1. usuario completa mail y contrasenia
+ 2. el front envia los datos a post /api/auth/login
+ 3. bcrypt.compare comprueba la contrasenia contra hash guardado
+ 4. verifica que la cuenta este activa
+ 5. genera el jwt con vencimiento de 2 horas y devuelve el token junto con los datos del usuario
+ 6. Para consultas de pedidos, el front envia el token en el encabezado
+ 7. VerificarToken se ejecuta antes de entrar a las rutas de pedidos
+ 8. Una vez se identifica el usuario, se controla si se puede realizar la acciones
+ 9. Los endpoinds indican que operacion se solicita, mediante el metodo y la url
+
+JWT:
+ Token que el backend genera al iniciar sesion y que el frontend envia para identificarse en las siguientes peticiones:
+ -Partes: Header, playload y firmado
+ -Contiene Datos del Usuario: id, email y nivel de permisos
+ -Tiene vencimiento: dura 2 hash
+ -Esta Firmado: jwt_secret, si se modifica el contenido la firma ya no sirve
+ -Se envia en cada peticion
+
+ Frontend recibe el token pero no el secreto; puede leer su contenido pero no tiene la clave necesaria para generar una firma valida sobre el contenido modificado
+ El middleware verifica que la firma reciba el contenido valido y el vencimiento del token
+ Error 401 al modifarlo 
+ Se pueden cambiar id, datos permisos
+ Lo envia medainte Authorization: Bearer Token
+
+CONTROL DE DATOS:
+ -Autenticacion: token valido y el usuario activo -> EJEMPLO: VerificarToken (back)
+ -Autorizacion: que pueda realizar esa operacion -> EJEMPLO: requiereNivel(1)
+ -Validacion de Datos: tipos, campos obligatorios, limites y formatos -> EJEMPLO: un pedido debe tener al menos un items
+ -Reglas de negocio: operaciones posibles con los datos actuales de la base -> EJEMPLO: pizza dispo, stock suficiente, cliente...
+ 
+ Verificar Token y usuario activo -> middleware
+ Comprobar nivel de permisos -? middleware
+ Definir reglas de entrada -> schema 
+ Aplicar el schema a la peticion -> middleware
+ Comprobar IDs de la URL -> controller
+ Comporbar que el pedido pertenezca al usuario -> controller
+ Validar y coordinar la operacion -> service
+ Comporbar disponibiliad de stock -> logic
+
+NAVEGACION: 
+ Se divide en App.tsx usando REACT ROUTER, en dos partes, el enlace que cambia la direccion y la ruta que decide que pantalla mostrar;\
+ EJEMPLO: el usuario toca el enlace menu y react router busca una ruta que coincida
+ NaviLink -> cambia la URL -> coincide un ROUTE -> se verificar permisos -> se muestra pantalla
+
+RECORRIDO PARA LISTADO:
+ -FRONT: View -> Hook(useListado) -> Service -> Cliente HTTP
+ -Comunicacion: Peticion HTTP a tu API
+ -BACKEND: Routes -> Middlewares -> Controller -> Service -> Repository -> ORM (MikroORM) -> Base De Datos
+ -Vuelve la Respuesta: Repository -> Service del Back -> Controller -> Service del Front -> Hook -> estado de la View -> React Muestra Listado
