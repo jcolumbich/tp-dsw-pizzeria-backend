@@ -29,6 +29,10 @@ export class PizzaRepository implements Repository<Pizza> {
     return orm.em.findOne(Pizza, { id, eliminada: false });
   }
 
+  async findByNombre(nombre: string): Promise<Pizza | null> {
+    return orm.em.findOne(Pizza, { nombre, eliminada: false });
+  }
+
   async add(item: Pizza): Promise<Pizza> {
     const pizza = orm.em.create(Pizza, item);
     await orm.em.persistAndFlush(pizza);

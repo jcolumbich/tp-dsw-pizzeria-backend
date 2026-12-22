@@ -66,12 +66,6 @@ export const crearPedidoSchema = pedidoInputSchema.refine(
   errorPropina
 );
 
-export const crearPedidoConClienteSchema = pedidoInputSchema
-  .extend({
-    clienteId: idSchema,
-  })
-  .refine(validarPropina, errorPropina);
-
 export const actualizarPedidoSchema = z.strictObject({
   estado: estadoPedidoSchema,
 });
@@ -91,3 +85,5 @@ export const filtroPedidoSchema = z.strictObject({
   message: 'Usá estado o activos, no ambos a la vez',
 });
 export type FiltroPedido = z.infer<typeof filtroPedidoSchema>;
+export type CrearPedidoInput = z.infer<typeof crearPedidoSchema>;
+export type ActualizarPedidoInput = z.infer<typeof actualizarPedidoSchema>;

@@ -1,12 +1,45 @@
-import { LockMode } from '@mikro-orm/core';
+import { EntityManager, LockMode } from '@mikro-orm/core';
 import { orm } from '../shared/db/orm.js';
 import { Ingrediente } from './ingrediente.entity.js';
-import { Repository } from '../shared/repository.js';
 import { IngredientePizza } from '../ingrediente-pizza/ingrediente-pizza.entity.js';
 import { Pedido } from '../pedido/pedido.entity.js';
-import { HttpError } from '../shared/http-error.js';
 
-export class IngredienteRepository implements Repository<Ingrediente> {
+/** Lecturas y escrituras para eliminar un ingrediente. Las reglas las aplica el service. */
+export class TransaccionIngrediente {
+  constructor(private readonly em: EntityManager) {}
+
+  bloquearIngrediente(id: number): Promise<Ingrediente | null> {
+    return this.em.findOne(Ingrediente, { id }, { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true });
+  }
+
+  /** Recetas de pizzas vigentes: las de pizzas dadas de baja no cuentan. */
+  contarRecetasVigentes(id: number): Promise<number> {
+    return this.em.count(IngredientePizza, { ingrediente: id, pizza: { eliminada: false } });
+  }
+
+  buscarPedidosActivos() {
+    return this.em.find(Pedido, { estado: { $nin: ['Cancelado', 'Entregado'] } }, {
+      fields: ['id', 'consumoIngredientes'],
+    });
+  }
+
+  async eliminarConRecetas(ingrediente: Ingrediente): Promise<void> {
+    const recetas = await this.em.find(IngredientePizza, { ingrediente: ingrediente.id });
+    recetas.forEach((receta) => this.em.remove(receta));
+    this.em.remove(ingrediente);
+    await this.em.flush();
+  }
+}
+
+export class IngredienteRepository {
+  transaccion<T>(accion: (tx: TransaccionIngrediente) => Promise<T>): Promise<T> {
+    return orm.em.transactional((em) => accion(new TransaccionIngrediente(em)));
+  }
+
+  async findByNombre(nombre: string): Promise<Ingrediente | null> {
+    return orm.em.findOne(Ingrediente, { nombre });
+  }
+
   async findAll(): Promise<Ingrediente[]> {
     return orm.em.find(Ingrediente, {});
   }
@@ -33,57 +66,5 @@ export class IngredienteRepository implements Repository<Ingrediente> {
     await orm.em.flush();
 
     return ingrediente;
-  }
-
-  async delete(id: number): Promise<boolean> {
-    return orm.em.transactional(async (em) => {
-      const ingrediente = await em.findOne(
-        Ingrediente,
-        { id },
-        {
-          lockMode: LockMode.PESSIMISTIC_WRITE,
-          refresh: true,
-        }
-      );
-
-      if (!ingrediente) return false;
-
-      if (await em.count(IngredientePizza, { ingrediente: id }) > 0) {
-        throw new HttpError(
-          409,
-          'No se puede eliminar el ingrediente porque forma parte de una receta.'
-        );
-      }
-
-      const pedidos = await em.find(
-        Pedido,
-        {
-          estado: {
-            $nin: ['Cancelado', 'Entregado'],
-          },
-        },
-        {
-          fields: ['id', 'consumoIngredientes'],
-        }
-      );
-
-      const consumidoPorPedidoActivo = pedidos.some((pedido) =>
-        pedido.consumoIngredientes?.some(
-          (consumo) => consumo.ingredienteId === id
-        )
-      );
-
-      if (consumidoPorPedidoActivo) {
-        throw new HttpError(
-          409,
-          'El ingrediente fue consumido por un pedido activo. Debe conservarse para poder reponer el stock si se cancela.'
-        );
-      }
-
-      em.remove(ingrediente);
-      await em.flush();
-
-      return true;
-    });
   }
 }

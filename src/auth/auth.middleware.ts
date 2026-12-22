@@ -91,3 +91,15 @@ export function requiereNivel(nivelMinimo: number) {
     return next();
   };
 }
+
+export function requiereCliente(req: Request, res: Response, next: NextFunction) {
+  if (!req.usuario) {
+    return res.status(401).json({ message: 'Usuario no autenticado' });
+  }
+
+  if (req.usuario.nivel_permisos !== 0) {
+    return res.status(403).json({ message: 'Esta acción es solo para clientes' });
+  }
+
+  return next();
+}

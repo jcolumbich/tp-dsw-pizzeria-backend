@@ -19,7 +19,11 @@ export class IngredientePizzaRepository {
     return orm.em.find(IngredientePizza, { pizza: pizzaId }, { populate: ['ingrediente'] });
   }
 
- async add(item: RequiredEntityData<IngredientePizza>): Promise<IngredientePizza> {
+  async findByPizzas(pizzaIds: number[]): Promise<IngredientePizza[]> {
+    return orm.em.find(IngredientePizza, { pizza: { $in: pizzaIds } }, { populate: ['ingrediente'] });
+  }
+
+  async add(item: RequiredEntityData<IngredientePizza>): Promise<IngredientePizza> {
     const ip = orm.em.create(IngredientePizza, item);
     await orm.em.persistAndFlush(ip);
     return ip;

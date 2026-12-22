@@ -110,7 +110,7 @@ if (!(Test-Path .env.test)) { Copy-Item .env.test.example .env.test }
 pnpm run test:integration
 ```
 
-La base de integración debe tener un nombre terminado en `_test` y ser distinta de la base utilizada para desarrollo. Las pruebas comprueban autenticación, permisos y operaciones CRUD de ingredientes sobre MySQL.
+La base de integración debe tener un nombre terminado en `_test` y ser distinta de la base utilizada para desarrollo. Las pruebas comprueban autenticación, permisos, operaciones CRUD de ingredientes y el recorrido completo de un pedido sobre MySQL.
 
 Para ejecutar todas las pruebas:
 

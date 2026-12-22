@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import { ClienteRepository } from '../cliente/cliente.repository.js';
 import { crearCliente } from '../cliente/cliente.service.js';
 import { HttpError } from '../shared/http-error.js';
-import { loginSchema, registerSchema } from './auth.schema.js';
+import type { LoginInput, RegisterInput } from './auth.schema.js';
 
 const clienteRepository = new ClienteRepository();
 
@@ -46,13 +46,7 @@ function generarToken(cliente: {
   };
 }
 
-export async function login(email: string, contraseniaPlana: string): Promise<ResultadoLogin> {
-  const resultado = loginSchema.safeParse({ email, contrasenia: contraseniaPlana });
-  if (!resultado.success) {
-    throw new HttpError(400, resultado.error.issues[0]?.message ?? 'Datos inválidos');
-  }
-  const datos = resultado.data;
-
+export async function login(datos: LoginInput): Promise<ResultadoLogin> {
   const cliente = await clienteRepository.findByEmail(datos.email);
   if (!cliente) throw new HttpError(401, 'Credenciales inválidas');
 
@@ -64,22 +58,8 @@ export async function login(email: string, contraseniaPlana: string): Promise<Re
   return generarToken(cliente);
 }
 
-export async function register(entrada: unknown): Promise<ResultadoLogin> {
-  const resultado = registerSchema.safeParse(entrada);
-  if (!resultado.success) {
-    throw new HttpError(400, resultado.error.issues[0]?.message ?? 'Datos inválidos');
-  }
-  const datos = resultado.data;
-
-    const cliente = await crearCliente({
-    nombre: datos.nombre,
-    apellido: datos.apellido,
-    email: datos.email,
-    contrasenia: datos.contrasenia,
-    domicilio: datos.domicilio,
-    nivel_permisos: 0,
-    estado: true,
-  }, true);
-
+export async function register(datos: RegisterInput): Promise<ResultadoLogin> {
+  // Quien se registra siempre es un cliente activo: no puede elegir sus permisos.
+  const cliente = await crearCliente({ ...datos, nivel_permisos: 0, estado: true });
   return generarToken(cliente);
 }

@@ -7,3 +7,5 @@ export class HttpError extends Error {
     this.name = 'HttpError';
   }
 }
+
+//Lanza errores, crea errores personalizados 

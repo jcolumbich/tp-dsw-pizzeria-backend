@@ -9,7 +9,7 @@ let pedido: Pedido;
 let pago: Pago | null;
 const consultarMP = jest.fn<(ruta: string, body?: unknown, metodo?: 'POST' | 'PUT') => Promise<unknown>>();
 const validarVendedorPrueba = jest.fn<typeof import('./mercadopago.client.js').validarVendedorPrueba>();
-const cancelar = jest.fn<import('../pedido/pedido.repository.js').PedidoRepository['cancelarConReposicion']>();
+const cancelar = jest.fn<typeof import('../pedido/pedido.cancelacion.service.js').cancelarReservaVencida>();
 const vencidos = jest.fn<typeof import('./pago.repository.js').pedidosPorConciliar>();
 jest.unstable_mockModule('./mercadopago.client.js', () => ({
   consultarMP, validarVendedorPrueba,
@@ -24,10 +24,10 @@ jest.unstable_mockModule('./pago.repository.js', () => ({
   buscarPorReferencia: async (referencia: string) => pago?.referencia === referencia ? pago : null,
   pedidosPorConciliar: vencidos,
 }));
-jest.unstable_mockModule('../pedido/pedido.repository.js', () => ({
-  PedidoRepository: class { cancelarConReposicion = cancelar; },
+jest.unstable_mockModule('../pedido/pedido.cancelacion.service.js', () => ({
+  cancelarReservaVencida: cancelar,
 }));
-const { crearPreferencia, consultarEstado, sincronizarPago, revisarComprasPendientes } = await import('./pago.service.js');
+const { crearPreferencia, consultarEstado, sincronizarPago, retomarPago, revisarComprasPendientes } = await import('./pago.service.js');
 const usuario = { id: 1, email: 'test@example.com', nivel_permisos: 0 };
 const recibido = (extra = {}) => ({ id: 100, external_reference: 'ref', collector_id: 99,
   live_mode: false, currency_id: 'ARS', transaction_amount: 130, status: 'approved',
@@ -132,7 +132,7 @@ describe('compra y aprobación en el servidor', () => {
     vencidos.mockResolvedValue([5]);
     consultarMP.mockResolvedValue({ results: [], paging: { total: 0 } });
     await revisarComprasPendientes();
-    expect(cancelar).toHaveBeenCalledWith(5, true);
+    expect(cancelar).toHaveBeenCalledWith(5);
   });
   it('no libera stock si MP no responde durante la conciliación', async () => {
     vencidos.mockResolvedValue([5]); consultarMP.mockRejectedValue(new Error('Sin conexión'));
@@ -155,3 +155,32 @@ describe('compra y aprobación en el servidor', () => {
    expect(await consultarEstado(5, usuario)).toMatchObject({ estadoPedido: 'Esperando pago' });
    expect(consultarMP).not.toHaveBeenCalled();
  });
+describe('retomar un pago', () => {
+  it('el cliente dueño puede pagar mientras la reserva sigue vigente', async () => {
+    expect(await consultarEstado(5, usuario)).toMatchObject({ estado: 'sin_pagar', puedePagar: true });
+  });
+  it('puede reintentar después de un rechazo, pero no con un pago en proceso', async () => {
+    consultarMP.mockResolvedValue(recibido({ status: 'rejected' }));
+    await sincronizarPago('100');
+    expect(await consultarEstado(5, usuario)).toMatchObject({ estado: 'rechazado', puedePagar: true });
+    consultarMP.mockResolvedValue(recibido({ id: 101, status: 'in_process' }));
+    await sincronizarPago('101');
+    expect(await consultarEstado(5, usuario)).toMatchObject({ estado: 'pendiente', puedePagar: false });
+  });
+  it('no ofrece pagar si la reserva venció ni a un administrador', async () => {
+    expect(await consultarEstado(5, { ...usuario, id: 9, nivel_permisos: 1 })).toMatchObject({ puedePagar: false });
+    pedido.vence_pago = new Date(Date.now() - 1000);
+    expect(await consultarEstado(5, usuario)).toMatchObject({ puedePagar: false });
+  });
+  it('no vuelve a cobrar si Mercado Pago ya tenía un pago aprobado sin registrar', async () => {
+    consultarMP.mockImplementation(async (ruta: string) => ruta.includes('/search?')
+      ? { results: [{ id: 100 }], paging: { total: 1 } } : recibido());
+    await expect(retomarPago(5, usuario)).rejects.toMatchObject({ statusCode: 409 });
+    expect(pedido.estado).toBe('Pendiente');
+    expect(consultarMP).not.toHaveBeenCalledWith('/checkout/preferences', expect.anything());
+  });
+  it('otro cliente no puede retomar el pago', async () => {
+    await expect(retomarPago(5, { ...usuario, id: 2 })).rejects.toMatchObject({ statusCode: 403 });
+    expect(consultarMP).not.toHaveBeenCalled();
+  });
+});

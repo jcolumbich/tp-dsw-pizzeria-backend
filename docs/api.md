@@ -8,8 +8,10 @@ Base local: `http://localhost:3000`. Los cuerpos normales usan `Content-Type: ap
 | --- | --- | --- |
 | `POST /api/auth/register` | Público | `nombre`, `apellido`, `email`, `contrasenia`, `domicilio` |
 | `POST /api/auth/login` | Público | `email`, `contrasenia` |
+| `GET /api/auth/perfil` | Autenticado | Datos de la propia cuenta, sin contraseña |
+| `PUT /api/auth/perfil` | Autenticado | `domicilio`; 409 si hay un pedido con envío en curso |
 
-El registro crea nivel 0; no acepta asignarse permisos. Respuesta: `{ message, data: { token, usuario } }`. La contraseña de registro tiene mínimo 6 caracteres; en el CRUD administrativo de clientes, mínimo 8. JWT vence a las 2 horas. Los permisos actuales se consultan en MySQL.
+El registro crea nivel 0; no acepta asignarse permisos. Respuesta: `{ message, data: { token, usuario } }`. La contraseña tiene mínimo 8 caracteres, tanto en el registro como en las altas administrativas. JWT vence a las 2 horas. Los permisos actuales se consultan en MySQL.
 
 ## CRUDs y consultas
 
@@ -26,7 +28,9 @@ En las filas con `/:id`, ese segmento se usa para consultar, actualizar o elimin
 | `/api/envios` | GET, POST; GET/PUT/DELETE `/:id` | Administrador | `pedidoId`, `repartidorId`, `costo`; `monto_propina` opcional |
 | `/api/detalle-pedido` | GET; GET `/pedido/:pedidoId`; GET `/:pedidoId/:pizzaId` | Administrador | Solo consulta; los ítems se crean con el pedido |
 
-Los PUT de clientes, repartidores, ingredientes y pizzas admiten actualizaciones parciales no vacías. Clientes y repartidores no permiten cambiar `nivel_permisos` por actualización. El borrado respeta relaciones e historial: por ejemplo, una pizza se da de baja lógicamente y un cliente con pedidos no se elimina.
+Los PUT de clientes, repartidores, ingredientes y pizzas admiten actualizaciones parciales no vacías. Clientes y repartidores no permiten cambiar `nivel_permisos` por actualización. El borrado respeta relaciones e historial: por ejemplo, una pizza se da de baja lógicamente y un cliente con pedidos no se elimina. Un administrador no puede suspender ni eliminar su propia cuenta (409). No se admiten ingredientes ni pizzas vigentes con nombres repetidos (409).
+
+Las consultas de pizzas incluyen `agotada`: vale `true` si la pizza no tiene receta o si el stock no alcanza para una unidad. Es un dato calculado, no una columna.
 
 Para imágenes de pizza usar `multipart/form-data` con `datos` (JSON en texto) e `imagen` (archivo). La respuesta conserva la URL `/uploads/pizzas/...webp`; los bytes se recuperan de MySQL. También se puede enviar JSON cuando no se adjunta una imagen.
 
@@ -50,6 +54,7 @@ Para imágenes de pizza usar `multipart/form-data` con `datos` (JSON en texto) e
 | `POST /api/pedidos` | Cliente nivel 0 | Registra compra y reserva stock |
 | `PUT /api/pedidos/:id` | Administrador | `{ "estado": "En preparación" }`, `Entregado` o `Cancelado`, según transición válida |
 | `POST /api/pedidos/:id/asignar-envio` | Administrador | `{ "repartidorId": 1, "costo": 1500 }` |
+| `POST /api/pedidos/:id/cancelar` | Cliente dueño | Cancela y repone stock; solo si está `Pendiente` y es en efectivo |
 | `DELETE /api/pedidos/:id` | Administrador | Cancela, repone stock una sola vez y conserva historial |
 
 Ejemplo de compra:
@@ -76,6 +81,7 @@ Con `medio_pago: "mercadopago"`, la compra puede responder con `data.checkoutUrl
 | Método y ruta | Autenticación | Cuerpo |
 | --- | --- | --- |
 | `GET /api/pagos/pedido/:id` | Dueño o administrador | Sin cuerpo |
+| `POST /api/pagos/pedido/:id/pagar` | Cliente dueño | Sin cuerpo; devuelve `{ data: { url } }` para retomar un pago vigente |
 | `POST /api/pagos/pedido/:id/verificar` | Dueño o administrador | `{ "paymentId": "100" }` |
 | `POST /api/pagos/webhook?data.id=100` | Firma de Mercado Pago, sin JWT | `{ "type": "payment", "data": { "id": "100" } }` |
 

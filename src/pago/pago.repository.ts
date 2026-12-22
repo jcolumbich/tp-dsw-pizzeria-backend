@@ -2,17 +2,17 @@ import { LockMode } from '@mikro-orm/core';
 import { orm } from '../shared/db/orm.js';
 import { Pedido } from '../pedido/pedido.entity.js';
 import { Pago } from './pago.entity.js';
-import { HttpError } from '../shared/http-error.js';
 
 export interface ContextoPago {
   buscarPago(): Promise<Pago | null>;
   crearPago(referencia: string, importe: number): Pago;
 }
 
+/** Bloquea el pedido y ejecuta la acción en una transacción. Devuelve null si el pedido no existe. */
 export async function conPedido<T>(
   id: number,
   accion: (pedido: Pedido, contexto: ContextoPago) => Promise<T>,
-): Promise<T> {
+): Promise<T | null> {
   return orm.em.transactional(async (em) => {
     const pedido = await em.findOne(Pedido, id, {
       lockMode: LockMode.PESSIMISTIC_WRITE,
@@ -20,7 +20,7 @@ export async function conPedido<T>(
     });
 
     if (!pedido) {
-      throw new HttpError(404, 'Pedido no encontrado');
+      return null;
     }
 
     await em.populate(pedido, [
