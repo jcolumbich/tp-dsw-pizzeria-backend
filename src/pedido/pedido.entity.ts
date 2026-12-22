@@ -22,6 +22,9 @@ export class Pedido extends BaseEntity {
   @Property({ type: new DecimalNumberType(14, 2), defaultRaw: '0.00' })
   monto_propina: number = 0;
 
+  @Property({ type: 'string', length: 255, nullable: true })
+  domicilio_entrega?: string | null;
+
   @Property({ type: 'boolean' })
   retiro!: boolean;
 

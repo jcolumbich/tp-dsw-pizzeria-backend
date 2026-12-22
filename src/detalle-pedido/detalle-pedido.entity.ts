@@ -17,6 +17,9 @@ export class DetallePedido {
   @Property({ type: new DecimalNumberType(14, 2), nullable: true })
   precio_unitario?: number | null;
 
+  @Property({ type: 'string', length: 255, nullable: true })
+  nombre_pizza?: string | null;
+
   get subtotal(): number | null {
     if (this.precio_unitario == null) return null;
 

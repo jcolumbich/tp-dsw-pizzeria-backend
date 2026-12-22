@@ -87,11 +87,15 @@ describe('API de ingredientes con MySQL real', () => {
     expect(listado.status).toBe(200);
     expect(listado.body.data).toEqual(expect.arrayContaining([expect.objectContaining({ id: ingrediente.id })]));
     const actualizacion = await request(app).put(`/api/ingredientes/${ingrediente.id}`)
-      .set('Authorization', `Bearer ${tokenAdmin}`).send({ stock: 7.125 });
+      .set('Authorization', `Bearer ${tokenAdmin}`).send({ stock: 7.125, stockAnterior: 10.25 });
     expect(actualizacion.status).toBe(200);
     expect(respuestaIngrediente.parse(actualizacion.body).data.stock).toBe(7.125);
     const guardado = await orm.em.fork().findOneOrFail(Ingrediente, ingrediente.id);
     expect(guardado.stock).toBe(7.125);
+    await request(app).put(`/api/ingredientes/${ingrediente.id}`)
+      .set('Authorization', `Bearer ${tokenAdmin}`).send({ stock: 20, stockAnterior: 10.25 }).expect(409);
+    await request(app).put(`/api/ingredientes/${ingrediente.id}`)
+      .set('Authorization', `Bearer ${tokenAdmin}`).send({ stock: 20 }).expect(400);
     const baja = await request(app).delete(`/api/ingredientes/${ingrediente.id}`)
       .set('Authorization', `Bearer ${tokenAdmin}`);
     expect(baja.status).toBe(200);

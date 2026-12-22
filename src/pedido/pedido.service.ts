@@ -12,7 +12,7 @@ import { PedidoRepository } from './pedido.repository.js';
 import type { TransaccionPedido } from './pedido.repository.js';
 import { cancelarPedido } from './pedido.cancelacion.service.js';
 import { tarifaEnvio } from './pedido.checkout.js';
-import { calcularTotalPedido, validarPizzaDisponible } from './pedido.logic.js';
+import { calcularTotalPedido } from './pedido.logic.js';
 import { HttpError } from '../shared/http-error.js';
 import { redondearStock } from '../shared/numero.schema.js';
 
@@ -40,16 +40,31 @@ export async function buscarPedido(id: number, usuario: UsuarioToken): Promise<P
 
 // ---------------------------------------------------------------- Alta
 
+export class CarritoModificado extends HttpError {
+  constructor(mensaje: string, readonly cambios: {
+    items?: { pizzaId: number; disponible: boolean; precio?: number; nombre?: string }[];
+    ajustar?: number[];
+    domicilio?: string;
+    tarifa?: number;
+  }) {
+    super(409, mensaje);
+  }
+}
+
 async function obtenerPizzasDisponibles(
   tx: TransaccionPedido,
   items: CrearPedidoInput['items']
 ): Promise<Map<number, Pizza>> {
   const pizzas = await tx.buscarPizzas(items.map((item) => item.pizzaId));
   const pizzasPorId = new Map<number, Pizza>(pizzas.map((pizza) => [pizza.id, pizza]));
-  for (const item of items) {
-    const pizza = pizzasPorId.get(item.pizzaId);
-    if (!pizza) throw new HttpError(404, `No existe una pizza con id ${item.pizzaId}`);
-    validarPizzaDisponible(pizza);
+  const cambios = items.flatMap(({ pizzaId, precioVisto }): NonNullable<CarritoModificado['cambios']['items']> => {
+    const pizza = pizzasPorId.get(pizzaId);
+    if (!pizza?.disponible) return [{ pizzaId, disponible: false }];
+    return centavos(precioVisto) === centavos(pizza.precio) ? [] :
+      [{ pizzaId, disponible: true, precio: pizza.precio, nombre: pizza.nombre }];
+  });
+  if (cambios.length) {
+    throw new CarritoModificado('Cambió el precio o la disponibilidad. Revisá el carrito y confirmá nuevamente.', { items: cambios });
   }
   return pizzasPorId;
 }
@@ -63,7 +78,8 @@ function calcularConsumo(
   for (const item of items) {
     const receta = recetas.filter((ingredientePizza) => ingredientePizza.pizza.id === item.pizzaId);
     if (receta.length === 0) {
-      throw new HttpError(400, `La pizza "${pizzasPorId.get(item.pizzaId)!.nombre}" no tiene ingredientes cargados`);
+      throw new CarritoModificado(`La pizza "${pizzasPorId.get(item.pizzaId)!.nombre}" no tiene ingredientes cargados`,
+        { items: [{ pizzaId: item.pizzaId, disponible: false }] });
     }
     for (const { ingrediente, cantidad } of receta) {
       const necesaria = redondearStock(cantidad * item.cantidad);
@@ -73,7 +89,7 @@ function calcularConsumo(
   return consumo;
 }
 
-async function descontarStock(tx: TransaccionPedido, consumo: Map<number, number>): Promise<void> {
+async function descontarStock(tx: TransaccionPedido, consumo: Map<number, number>, recetas: IngredientePizza[]): Promise<void> {
   const ingredientes = await tx.bloquearIngredientes([...consumo.keys()]);
   const ingredientesPorId = new Map<number, Ingrediente>(
     ingredientes.map((ingrediente) => [ingrediente.id, ingrediente])
@@ -82,7 +98,8 @@ async function descontarStock(tx: TransaccionPedido, consumo: Map<number, number
     const ingrediente = ingredientesPorId.get(ingredienteId);
     if (!ingrediente) throw new HttpError(404, `No existe el ingrediente con id ${ingredienteId}`);
     if (ingrediente.stock < necesaria) {
-      throw new HttpError(409, `Stock insuficiente de "${ingrediente.nombre}". Disponible: ${ingrediente.stock}. Necesario: ${necesaria}`);
+      const ajustar = recetas.filter(r => r.ingrediente.id === ingredienteId).map(r => r.pizza.id);
+      throw new CarritoModificado('Stock insuficiente. Reducí las cantidades marcadas o quitá alguna pizza.', { ajustar });
     }
   }
   for (const [ingredienteId, necesaria] of consumo) {
@@ -106,19 +123,25 @@ export async function crearPedido(datos: CrearPedidoInput, clienteId: number): P
       }
     }
 
+    const domicilio = datos.retiro ? null : cliente.domicilio?.trim();
+    if (!datos.retiro && !domicilio) throw new HttpError(409, 'Registrá un domicilio antes de pedir un envío');
+    if (domicilio && datos.domicilioVisto !== domicilio) {
+      throw new CarritoModificado('Cambió tu domicilio. Verificá la dirección antes de confirmar.', { domicilio });
+    }
     const costoEnvio = datos.retiro ? 0 : tarifaEnvio();
     if (datos.costo_envio !== undefined && centavos(datos.costo_envio) !== centavos(costoEnvio)) {
-      throw new HttpError(409, 'La tarifa de envío cambió. Recargá la página antes de confirmar');
+      throw new CarritoModificado('Cambió la tarifa de envío. Revisá el total antes de confirmar.', { tarifa: costoEnvio });
     }
 
     const pizzasPorId = await obtenerPizzasDisponibles(tx, datos.items);
     const recetas = await tx.buscarRecetas([...pizzasPorId.keys()]);
     const consumo = calcularConsumo(datos.items, pizzasPorId, recetas);
-    await descontarStock(tx, consumo);
+    await descontarStock(tx, consumo, recetas);
 
     const conMercadoPago = datos.medio_pago === 'mercadopago';
     const pedido = tx.crearPedido({
       retiro: datos.retiro,
+      domicilio_entrega: domicilio,
       cliente,
       estado: conMercadoPago ? 'Esperando pago' : 'Pendiente',
       medio_pago: datos.medio_pago,
@@ -135,7 +158,7 @@ export async function crearPedido(datos: CrearPedidoInput, clienteId: number): P
     });
     for (const item of datos.items) {
       const pizza = pizzasPorId.get(item.pizzaId)!;
-      tx.crearDetalle({ pedido, pizza, cantidad: item.cantidad, precio_unitario: pizza.precio });
+      tx.crearDetalle({ pedido, pizza, cantidad: item.cantidad, nombre_pizza: pizza.nombre, precio_unitario: pizza.precio });
     }
     await tx.guardar();
 

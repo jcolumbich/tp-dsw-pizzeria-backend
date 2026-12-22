@@ -55,6 +55,11 @@ export async function actualizarEnvio(id: number, datos: ActualizarEnvioInput): 
   return repository.transaccion(async (tx) => {
     const { envio, pedido } = await obtenerEnvioModificable(tx, id);
 
+    if (datos.repartidorId !== undefined) {
+      const nuevo = await tx.bloquearRepartidor(datos.repartidorId);
+      if (!nuevo?.estado) throw new HttpError(409, 'Elegí un repartidor activo');
+      pedido.repartidor = nuevo;
+    }
     const cambiaCosto = datos.costo !== undefined && datos.costo !== envio.costo;
     const cambiaPropina = datos.monto_propina !== undefined && datos.monto_propina !== envio.monto_propina;
     if (pedido.medio_pago && (cambiaCosto || cambiaPropina)) {

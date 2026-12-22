@@ -23,6 +23,7 @@ export const crearEnvioSchema = z
 
 export const actualizarEnvioSchema = z
   .strictObject({
+    repartidorId: idSchema.optional(),
     costo: costoSchema.optional(),
 
     monto_propina: propinaSchema

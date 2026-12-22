@@ -33,6 +33,9 @@ export async function add(req: Request, res: Response) {
     const nuevoPedido = await service.finalizarCompra(req.body.pedidoInput, req.usuario!);
     return res.status(201).json({ message: 'Pedido creado con éxito', data: nuevoPedido });
   } catch (error) {
+    if (error instanceof service.CarritoModificado) {
+      return res.status(409).json({ message: error.message, cambios: error.cambios });
+    }
     return handleError(res, error);
   }
 }

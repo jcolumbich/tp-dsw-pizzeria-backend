@@ -9,6 +9,9 @@ export const crearIngredienteSchema = z.strictObject({
 
 export const actualizarIngredienteSchema = crearIngredienteSchema
   .partial()
+  .extend({ stockAnterior: stockSchema.optional() })
+  .refine(d => (d.stock === undefined) === (d.stockAnterior === undefined),
+    { message: 'Para modificar el stock enviá también el stock anterior' })
   .refine(
     (datos) => Object.values(datos).some((valor) => valor !== undefined),
     { message: 'Debe enviar al menos un campo para actualizar' }

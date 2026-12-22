@@ -232,7 +232,7 @@ export async function crearPreferencia(
 
         return {
           id: String(detalle.pizza.id),
-          title: detalle.pizza.nombre,
+          title: detalle.nombre_pizza ?? detalle.pizza.nombre,
           quantity: detalle.cantidad,
           unit_price: Number(detalle.precio_unitario),
           currency_id: 'ARS',

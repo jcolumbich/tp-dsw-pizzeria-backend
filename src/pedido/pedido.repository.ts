@@ -47,7 +47,7 @@ export class TransaccionPedido {
   }
 
   buscarPizzas(ids: number[]): Promise<Pizza[]> {
-    return this.em.find(Pizza, { id: { $in: ids }, eliminada: false });
+    return this.em.find(Pizza, { id: { $in: ids }, eliminada: false }, { ...BLOQUEO, orderBy: { id: 'ASC' } });
   }
 
   buscarRecetas(pizzaIds: number[]): Promise<IngredientePizza[]> {

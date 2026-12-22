@@ -52,7 +52,7 @@ async function cancelarYReponer(tx: TransaccionPedido, pedido: Pedido): Promise<
   }
 
   pedido.estado = 'Cancelado';
-  pedido.repartidor = undefined;
+  // Conservamos el reparto histórico. El estado Cancelado impide entregar o acreditar propinas.
   await tx.guardar();
   return pedido;
 }
